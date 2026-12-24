@@ -13,7 +13,9 @@
 }
 html, body { height: 100%; }
 body {
-  background: var(--bg);
+  /* Keep the iOS standalone status-bar safe area opaque and separate from the HUD. */
+  padding-top: env(safe-area-inset-top, 0px);
+  background: #141b33;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   overflow: hidden;
@@ -22,12 +24,12 @@ body {
   -webkit-user-select: none;
 }
 
-#app { display: flex; flex-direction: column; height: 100dvh; }
+#app { display: flex; flex-direction: column; height: calc(100dvh - env(safe-area-inset-top, 0px)); min-height: 0; }
 
 /* ---------- compact top bar ---------- */
 #topbar {
   display: flex; align-items: center; gap: 7px;
-  padding: max(0px, calc(env(safe-area-inset-top) - 10px)) 7px 5px;
+  padding: 8px 7px 5px;
   background: linear-gradient(180deg, #141b33, #0e1428);
   border-bottom: 1px solid var(--line); flex: 0 0 auto; z-index: 5;
   flex-wrap: nowrap; min-height: 48px;
