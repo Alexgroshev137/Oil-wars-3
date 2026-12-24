@@ -1,0 +1,686 @@
+/* Oil Wars — engine: game state, economy, combat, towers, victory/defeat, save/load.
+   Pure logic (no DOM) so it can be unit-tested in Node. */
+(function () {
+  const OW = globalThis.OW = globalThis.OW || {};
+  const C = () => OW.C;
+
+  // Culture is stored as { playerId: percentage }. Oil provinces have no culture.
+  OW.ensureCulture = function (cell) {
+    if (!cell || cell.oil) { if (cell) cell.culture = null; return null; }
+    if (!cell.culture || typeof cell.culture !== "object") {
+      cell.culture = cell.owner >= 0 ? { [cell.owner]: 100 } : {};
+    }
+    let total = Object.values(cell.culture).reduce((n,v) => n + (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0), 0);
+    if (total <= 0) { cell.culture = cell.owner >= 0 ? { [cell.owner]: 100 } : { "-1": 100 }; total = 100; }
+    if (total > 0 && Math.abs(total - 100) > 0.001) {
+      for (const id of Object.keys(cell.culture)) cell.culture[id] = Math.max(0, Number(cell.culture[id]) || 0) * 100 / total;
+    }
+    return cell.culture;
+  };
+  OW.cultureShare = function (cell, pid) {
+    if (!cell || cell.oil) return 1;
+    const culture = OW.ensureCulture(cell);
+    return culture ? (Number(culture[pid]) || 0) / 100 : 0;
+  };
+  OW.provinceIncome = function (cell) {
+    if (!cell) return 0;
+    return cell.oil ? C().OIL_INCOME : C().NORMAL_INCOME * OW.cultureShare(cell, cell.owner);
+  };
+  OW.assimilateCell = function (cell) {
+    if (!cell || cell.oil || cell.owner < 0) return;
+    const culture = OW.ensureCulture(cell);
+    const current = Number(culture[cell.owner]) || 0;
+    if (current >= 100) return;
+    const rate = current < 30 ? 3 : current < 80 ? 5 : 3;
+    const gain = Math.min(rate, 100 - current);
+    const foreignTotal = 100 - current;
+    culture[cell.owner] = current + gain;
+    for (const id of Object.keys(culture)) {
+      if (Number(id) === cell.owner) continue;
+      culture[id] = Math.max(0, (Number(culture[id]) || 0) * (foreignTotal - gain) / foreignTotal);
+      if (culture[id] < 0.0001) delete culture[id];
+    }
+    // Correct floating-point drift without changing relative foreign shares.
+    const sum = Object.values(culture).reduce((a,b) => a + b, 0);
+    if (sum > 0) for (const id of Object.keys(culture)) culture[id] *= 100 / sum;
+  };
+
+  /* ---------------- storage (LocalStorage in browser, in-memory in Node) ---------------- */
+  const SAVE_KEY = "oilwars.save.v2";
+  OW.SAVE_KEY = SAVE_KEY;
+  const storage = (function () {
+    if (typeof localStorage !== "undefined") return localStorage;
+    const m = {};
+    return {
+      getItem: (k) => (k in m ? m[k] : null),
+      setItem: (k, v) => { m[k] = String(v); },
+      removeItem: (k) => { delete m[k]; },
+    };
+  })();
+
+  OW.AUTOSAVE = true; // tests can set false to speed up simulations
+  OW.save = function (state) {
+    if (OW.AUTOSAVE === false) return true;
+    try {
+      // Undo snapshots are an in-memory, current-session feature. Persisting the
+      // whole snapshot stack made every save grow with every action (and reload
+      // serialized every previous map repeatedly).
+      const persisted = Object.assign({}, state);
+      delete persisted.undoHistory;
+      storage.setItem(SAVE_KEY, JSON.stringify(persisted));
+      return true;
+    } catch (e) { return false; }
+  };
+  function assignPlayerColors(state) {
+    if (!state || !state.players || !state.cellList || !OW.neighbors) return;
+    const adjacency = state.players.map(() => new Set());
+    for (const key of state.cellList) {
+      const cell = state.cells[key]; if (!cell || cell.owner < 0) continue;
+      for (const neighborKey of OW.neighbors(state, key)) {
+        const neighbor = state.cells[neighborKey];
+        if (neighbor && neighbor.owner >= 0 && neighbor.owner !== cell.owner) {
+          adjacency[cell.owner].add(neighbor.owner);
+          adjacency[neighbor.owner].add(cell.owner);
+        }
+      }
+    }
+    const candidates = OW.PLAYERS_DEF.map(player => player.color);
+    const assigned = new Set(), usedColors = new Set();
+    const order = state.players.map(player => player.id).sort((a,b) => adjacency[b].size-adjacency[a].size);
+    const rgb = hex => [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
+    for (const id of order) {
+      const neighbors = [...adjacency[id]].filter(other => assigned.has(other));
+      let best = null, bestScore = -1;
+      for (const color of candidates) {
+        if (usedColors.has(color)) continue;
+        const [r,g,b] = rgb(color);
+        const score = neighbors.length ? Math.min(...neighbors.map(other => {
+          const [rr,gg,bb] = rgb(state.players[other].color);
+          return Math.hypot(r-rr,g-gg,b-bb);
+        })) : 999 - Math.abs(candidates.indexOf(color)-id)*.01;
+        if (score > bestScore) { bestScore = score; best = color; }
+      }
+      if (best) { state.players[id].color = best; assigned.add(id); usedColors.add(best); }
+    }
+  }
+
+  OW.load = function () {
+    try {
+      const s = storage.getItem(SAVE_KEY);
+      if (!s) return null;
+      const st = JSON.parse(s);
+      if (!st || !st.cells || !st.players || !st.cellList) return null;
+      assignPlayerColors(st);
+      return st;
+    } catch (e) { return null; }
+  };
+  OW.hasSave = function () { return storage.getItem(SAVE_KEY) != null; };
+  OW.clearSave = function () { try { storage.removeItem(SAVE_KEY); } catch (e) {} };
+
+  /* ---------------- helpers ---------------- */
+  OW.log = function (state, type, text) {
+    state.log.unshift({ type, text, round: state.round });
+    if (state.log.length > 250) state.log.length = 250;
+  };
+
+  OW.cell = (state, key) => state.cells[key];
+  OW.neighbors = function (state, key) {
+    const [q, r] = OW.hex.parseKey(key);
+    const out = [];
+    for (const n of OW.hex.neighbors(q, r)) if (state.cells[n.key]) out.push(n.key);
+    return out;
+  };
+  OW.adjacent = function (state, a, b) {
+    const [q1, r1] = OW.hex.parseKey(a), [q2, r2] = OW.hex.parseKey(b);
+    const dq = q2 - q1, dr = r2 - r1;
+    return OW.hex.DIRS.some((d) => d[0] === dq && d[1] === dr);
+  };
+
+  /* Reachable destinations: at most 3 hex steps. The route may cross only
+     empty friendly provinces; neutral/enemy land is a destination, never a route. */
+  OW.moveRange = function (state, fromKey, maxSteps) {
+    const from = state.cells[fromKey];
+    if (!from || !from.army) return [];
+    const pid = from.army.owner;
+    const distance = new Map([[fromKey, 0]]);
+    const queue = [fromKey], out = [];
+    for (let head = 0; head < queue.length; head++) {
+      const key = queue[head], d = distance.get(key);
+      if (d >= maxSteps) continue;
+      for (const nk of OW.neighbors(state, key)) {
+        if (distance.has(nk)) continue;
+        const c = state.cells[nk];
+        const nd = d + 1;
+        if (c.owner === pid) {
+          // Friendly towers may be crossed, but never used as destinations.
+          if (c.tower) {
+            distance.set(nk, nd);
+            queue.push(nk);
+            continue;
+          }
+          // Friendly armies do not block movement: they may be crossed,
+          // entered (to merge), or used as intermediate route cells.
+          out.push(nk);
+          distance.set(nk, nd);
+          queue.push(nk);
+        } else {
+          // Hostile/neutral cells are final destinations only, and only when
+          // the moving army can defeat the complete province defense (A > D).
+          // Never enqueue hostile cells: they cannot be used as route segments.
+          if (from.army.str > OW.defenseOf(state, nk)) out.push(nk);
+          distance.set(nk, nd); // seen, but deliberately not queued
+        }
+      }
+    }
+    return out;
+  };
+
+  /* Connected territories each have an independent treasury. Balances are split
+     proportionally to economic power when a component is cut off, and merged when
+     components reconnect. */
+  OW.syncEconomies = function (state) {
+    // Migrate old 3.18 saves: original owner culture is the best available baseline.
+    for (const k of state.cellList) OW.ensureCulture(state.cells[k]);
+    const oldMap = state.economyMap && typeof state.economyMap === "object" ? state.economyMap : {};
+    const oldFunds = state.economies && typeof state.economies === "object" ? state.economies : {};
+    const newMap = {}, newFunds = {};
+    for (const player of state.players) {
+      const pid = player.id;
+      const unseen = new Set(state.cellList.filter(k => state.cells[k] && state.cells[k].owner === pid));
+      const components = [];
+      while (unseen.size) {
+        const first = unseen.values().next().value, stack = [first], keys = [];
+        unseen.delete(first);
+        while (stack.length) {
+          const k = stack.pop(); keys.push(k);
+          for (const n of OW.neighbors(state, k)) if (unseen.has(n)) { unseen.delete(n); stack.push(n); }
+        }
+        const anchor = keys.slice().sort()[0];
+        const power = keys.reduce((v,k) => v + OW.provinceIncome(state.cells[k]), 0);
+        components.push({ anchor, keys, power: Math.max(1, power) });
+        for (const k of keys) newMap[k] = anchor;
+      }
+      if (!components.length) { player.gold = 0; continue; }
+
+      // Rebuild every new component from the old component balances. A split
+      // distributes one old balance exactly once, proportionally to economic power.
+      const destinationsByOld = new Map();
+      for (const comp of components) for (const k of comp.keys) {
+        const oldId = oldMap[k];
+        if (oldId != null) {
+          const set = destinationsByOld.get(String(oldId)) || new Set();
+          set.add(comp.anchor); destinationsByOld.set(String(oldId), set);
+        }
+      }
+      const componentBalances = new Map(components.map(c => [c.anchor, 0]));
+      let matchedOldBalance = false;
+      for (const [oldId, destinationAnchors] of destinationsByOld.entries()) {
+        const raw = oldFunds[pid + ':' + oldId];
+        if (raw == null || !Number.isFinite(Number(raw))) continue;
+        matchedOldBalance = true;
+        const targets = components.filter(c => destinationAnchors.has(c.anchor));
+        const totalPower = targets.reduce((sum,c) => sum + c.power, 0) || 1;
+        for (const comp of targets) {
+          componentBalances.set(comp.anchor, componentBalances.get(comp.anchor) + Number(raw) * comp.power / totalPower);
+        }
+      }
+
+      // Migrate saves created by older builds where economyMap existed but the
+      // matching per-component treasury did not. Without this, every action
+      // could see a zero/invalid treasury even though player.gold was saved.
+      if (!matchedOldBalance) {
+        const fallback = Number(player.gold);
+        const seed = Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+        const totalPower = components.reduce((sum,c) => sum + c.power, 0) || 1;
+        for (const comp of components) componentBalances.set(comp.anchor, seed * comp.power / totalPower);
+      }
+      for (const comp of components) {
+        const balance = componentBalances.get(comp.anchor);
+        newFunds[pid + ':' + comp.anchor] = Math.max(0, Math.round((Number.isFinite(balance) ? balance : 0) * 100) / 100);
+      }
+      player.gold = components.reduce((sum,c) => sum + newFunds[pid + ':' + c.anchor], 0);
+    }
+    state.economyMap = newMap;
+    state.economies = newFunds;
+  };
+  OW.goldAt = function(state, pid, key) {
+    OW.syncEconomies(state);
+    const anchor = state.economyMap && state.economyMap[key]; const value = anchor ? Number(state.economies && state.economies[pid + ':' + anchor]) : 0; return Number.isFinite(value) ? Math.max(0, value) : 0;
+  };
+  OW.changeGoldAt = function(state, pid, key, delta) {
+    OW.syncEconomies(state);
+    const anchor = state.economyMap[key]; if (!anchor) return;
+    const id = pid + ':' + anchor; const current = Number(state.economies[id]); state.economies[id] = Math.max(0, (Number.isFinite(current) ? current : 0) + delta);
+    state.players[pid].gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
+  };
+
+  OW.countProvinces = function (state, pid) {
+    let total = 0, oil = 0, towers = 0, armyPower = 0;
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      if (c.owner === pid) {
+        total++;
+        if (c.oil) oil++;
+        if (c.tower) towers++;
+        if (c.army) armyPower += c.army.str;
+      }
+    }
+    return { total, oil, towers, armyPower };
+  };
+
+  OW.economyOf = function (state, pid) {
+    const p = OW.countProvinces(state, pid);
+    return {
+      normal: p.total - p.oil,
+      oil: p.oil,
+      income: state.cellList.reduce((sum,k) => { const c = state.cells[k]; return sum + (c.owner === pid ? OW.provinceIncome(c) : 0); }, 0),
+      upkeep: state.cellList.reduce((sum, k) => { const c = state.cells[k]; return sum + (c.owner === pid ? (c.army ? OW.UNITS[c.army.str].upkeep : 0) + (c.tower ? 1 : 0) : 0); }, 0),
+    };
+  };
+
+  /* Defense of a province: its own tower, garrison, and the strongest adjacent
+     friendly support. Tower and troops NEVER stack. A tower protects its own
+     province as well as neighboring friendly provinces. */
+  OW.defenseOf = function (state, key) {
+    const c = state.cells[key];
+    if (!c) return 0;
+    const garrison = c.army ? c.army.str : 0;
+    const ownTower = c.tower ? C().TOWER_DEFENSE : 0;
+    let support = 0;
+    if (c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
+      const nc = state.cells[nk];
+      if (nc && nc.owner === c.owner) {
+        const strength = nc.tower ? C().TOWER_DEFENSE : (nc.army ? nc.army.str : 0);
+        support = Math.max(support, strength);
+      }
+    }
+    return Math.max(garrison, ownTower, support);
+  };
+
+  /* Battle prediction: attacker wins iff A > D; survivors = A - D (>=1). */
+  OW.predict = function (state, fromKey, toKey) {
+    const from = state.cells[fromKey], to = state.cells[toKey];
+    const A = from && from.army ? from.army.str : 0;
+    const D = to ? OW.defenseOf(state, toKey) : 0;
+    return { A, D, win: A > D, remain: A - D };
+  };
+
+  /* ---------------- new game ---------------- */
+  OW.newGame = function (seed) {
+    if (seed == null) seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+    seed = seed >>> 0;
+    const map = OW.genMap(seed);
+    const players = OW.PLAYERS_DEF.map((d, i) => ({
+      id: i, name: d.name, color: d.color, isAI: d.isAI, alive: true,
+      gold: C().START_GOLD, lastEconomy: null,
+    }));
+    const state = {
+      version: 1, seed, round: 1, phase: "player",
+      R: map.R, cells: map.cells, cellList: map.cellList,
+      players, selected: null, hover: null,
+      winner: null, endReason: null, log: [], undoHistory: [],
+    };
+    // shuffle which empire gets which whole territory
+    // (the first generated capital sits near the map center and is naturally weaker)
+    const capOrder = OW.shuffle(map.capitals.map((_, i) => i), Math.random);
+    const ownerMap = {}; // gen-owner -> player slot
+    map.capitals.forEach((cap, idx) => { ownerMap[cap.owner] = capOrder[idx]; });
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      if (c.owner >= 0) c.owner = ownerMap[c.owner];
+      c.culture = c.oil ? null : (c.owner >= 0 ? { [c.owner]: 100 } : { "-1": 100 });
+    }
+    // Give every empire a unique, high-contrast color; favor separation between neighbors.
+    assignPlayerColors(state);
+    for (const cap of map.capitals) {
+      const slot = ownerMap[cap.owner];
+      const c = map.cells[cap.key];
+      c.army = { owner: slot, str: 1, moved: false };
+    }
+    // one extra peasant somewhere in each realm (not on the capital)
+    for (let i = 0; i < players.length; i++) {
+      const own = state.cellList.filter((k) => state.cells[k].owner === i && !state.cells[k].army);
+      if (own.length) {
+        const k = own[Math.floor(Math.random() * own.length)];
+        state.cells[k].army = { owner: i, str: 1, moved: false };
+      }
+    }
+    OW.syncEconomies(state);
+    OW.log(state, "info", "Новая партия! Захватывайте нейтральные земли, берегите нефть и стройте башни. Удачи!");
+    OW.checkEnd(state);
+    OW.save(state);
+    return state;
+  };
+
+  /* ---------------- end of game ---------------- */
+  OW.checkEnd = function (state) {
+    const n = state.players.length;
+    const tot = new Array(n).fill(0), oils = new Array(n).fill(0);
+    for (const k of state.cellList) {
+      const o = state.cells[k].owner;
+      if (o >= 0) { tot[o]++; if (state.cells[k].oil) oils[o]++; }
+    }
+    for (const p of state.players) {
+      p.alive = tot[p.id] > 0;
+      p.provinces = tot[p.id];
+      p.oils = oils[p.id];
+    }
+    if (state.phase === "over") return;
+    const total = state.cellList.length;
+    const mine = tot[0];
+    if (mine === 0) {
+      state.phase = "over"; state.winner = -1; state.endReason = "eliminated";
+      OW.log(state, "warn", "Вы потеряли все провинции — поражение.");
+      return;
+    }
+    const enemiesAlive = state.players.slice(1).some((p) => p.alive);
+    if (!enemiesAlive) {
+      state.phase = "over"; state.winner = 0; state.endReason = "elimination";
+      OW.log(state, "ok", "Все соперники уничтожены. ПОБЕДА!");
+      return;
+    }
+    if (mine * 2 > total) {
+      state.phase = "over"; state.winner = 0; state.endReason = "domination";
+      OW.log(state, "ok", "Вы контролируете больше половины карты (" + mine + "/" + total + "). ПОБЕДА!");
+      return;
+    }
+  };
+
+  function afterAction(state) {
+    OW.checkEnd(state);
+    OW.save(state);
+    if (typeof OW.onChange === "function") OW.onChange(state);
+  }
+
+  /* ---------------- actions ---------------- */
+  OW.actions = {};
+  function recordUndo(state) {
+    if (state.phase !== "player") return;
+    if (!Array.isArray(state.undoHistory)) state.undoHistory = [];
+    // Clone only the game state, never the undo stack itself. The old code
+    // recursively embedded previous snapshots in each new snapshot.
+    const source = Object.assign({}, state);
+    delete source.undoHistory;
+    const snapshot = typeof structuredClone === "function"
+      ? structuredClone(source)
+      : JSON.parse(JSON.stringify(source));
+    state.undoHistory.push(snapshot);
+    // Bound memory use on very long turns while retaining ample undo depth.
+    if (state.undoHistory.length > 40) state.undoHistory.shift();
+  }
+  OW.undo = function(state) {
+    if (state.phase !== "player" || !state.undoHistory || !state.undoHistory.length)
+      return { ok:false, msg:"Нет действий для отмены в этом ходу" };
+    const history = state.undoHistory;
+    const previous = history.pop();
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, previous);
+    // Keep the remaining undo stack outside snapshots, so repeated undo works
+    // without recursively cloning the stack into every saved state.
+    state.undoHistory = history;
+    // Placement modes, map selection and hover are transient UI state. Never
+    // resurrect them from an action snapshot when undoing a game action.
+    state.deployMode = null;
+    state.selected = null;
+    state.hover = null;
+    OW.save(state);
+    if (typeof OW.onChange === "function") OW.onChange(state);
+    return { ok:true };
+  };
+
+  /* Hire a peasant (empty own province) or upgrade existing army. pid defaults to human. */
+  OW.actions.hire = function (state, key, pid) {
+    if (pid == null) pid = 0;
+    const c = state.cells[key];
+    if (!c) return { ok: false, msg: "Нет такой провинции" };
+    if (c.owner !== pid) return { ok: false, msg: "Это не ваша провинция" };
+    if (c.tower) return { ok: false, msg: "На провинции с башней нельзя размещать войска" };
+    const p = state.players[pid];
+    if (c.army) {
+      if (c.army.str >= C().MAX_ARMY) return { ok: false, msg: "Армия уже максимального уровня (Рыцарь, сила 4)" };
+      const cost = OW.costToLevel(c.army.str + 1);
+      if (OW.goldAt(state, pid, key) < cost) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + cost + " 🪙" };
+      recordUndo(state);
+      OW.changeGoldAt(state, pid, key, -cost);
+      c.army.str++;
+      OW.log(state, "ok", p.name + ": армия усилена до «" + OW.UNITS[c.army.str].name + "» (сила " + c.army.str + ", −" + cost + " 🪙)");
+    } else {
+      const cost = OW.costToLevel(1);
+      if (OW.goldAt(state, pid, key) < cost) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + cost + " 🪙" };
+      recordUndo(state);
+      OW.changeGoldAt(state, pid, key, -cost);
+      c.army = { owner: pid, str: 1, moved: false };
+      OW.log(state, "ok", p.name + ": нанят «Крестьянин» (−" + cost + " 🪙)");
+    }
+    afterAction(state);
+    return { ok: true };
+  };
+
+  /* Deploy a purchased unit on own land, or attack an adjacent neutral/enemy
+     province if its defense is strictly lower than the recruited strength. */
+  OW.canDeployAt = function(state, key, pid, strength) {
+    const c = state.cells[key];
+    if (!c || c.tower) return false;
+    if (c.owner === pid) {
+      if (c.army && c.army.str + strength > C().MAX_ARMY) return false;
+      return OW.goldAt(state, pid, key) >= OW.costToLevel(strength);
+    }
+    const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
+    if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
+    if (strength <= OW.defenseOf(state, key)) return false;
+    return adjacentOwn.some(nk => OW.goldAt(state, pid, nk) >= OW.costToLevel(strength));
+  };
+  OW.actions.deployUnit = function (state, key, pid, strength) {
+    if (pid == null) pid = 0;
+    const c = state.cells[key];
+    if (!c) return { ok:false, msg:"Нет такой провинции" };
+    if (!Number.isInteger(strength) || strength < 1 || strength > C().MAX_ARMY) return { ok:false, msg:"Неизвестный тип войска" };
+    if (c.tower) return { ok:false, msg:"На провинции с башней нельзя размещать войска" };
+    const own = c.owner === pid;
+    if (own) {
+      const total = strength + (c.army ? c.army.str : 0);
+      if (total > C().MAX_ARMY) return { ok:false, msg:"Суммарная сила превысит 4" };
+    } else {
+      const adjacentOwn = OW.neighbors(state, key).some(nk => state.cells[nk].owner === pid);
+      if (!adjacentOwn) return { ok:false, msg:"Можно атаковать наймом только соседнюю с вашей территорию" };
+      const defense = OW.defenseOf(state, key);
+      if (strength <= defense) return { ok:false, msg:"Силы недостаточно: сила юнита " + strength + ", оборона " + defense };
+    }
+    const cost = OW.costToLevel(strength);
+    // Enemy/neutral capture is funded by a connected friendly province next to it.
+    const fundingKey = own ? key : OW.neighbors(state, key).find(nk => state.cells[nk].owner === pid && OW.goldAt(state, pid, nk) >= cost);
+    if (!fundingKey) return { ok:false, msg:"В казне соседней территории недостаточно золота: нужно " + cost + " 🪙" };
+    recordUndo(state);
+    OW.changeGoldAt(state, pid, fundingKey, -cost);
+    if (own) {
+      if (c.army) {
+        c.army.str += strength;
+        // Critical anti-exploit: recruitment cannot refresh an army that moved.
+        // A previously unmoved army remains unmoved.
+        OW.log(state, "ok", state.players[pid].name + ": нанят юнит силы " + strength + " и объединён с армией (итого " + c.army.str + ", −" + cost + " 🪙)");
+      } else {
+        c.army = { owner:pid, str:strength, moved:false };
+        OW.log(state, "ok", state.players[pid].name + ": нанят «" + OW.UNITS[strength].name + "» (сила " + strength + ", −" + cost + " 🪙)");
+      }
+    } else {
+      const defOwner = c.owner;
+      const hadArmy = !!c.army, hadTower = !!c.tower;
+      const oldName = defOwner >= 0 ? state.players[defOwner].name : "нейтралов";
+      c.owner = pid;
+      if (defOwner < 0 && !c.oil) c.culture = { [pid]: 100 };
+      c.tower = false;
+      // A unit deployed directly onto neutral/enemy land has already used
+      // its action to capture that province this turn.
+      c.army = { owner:pid, str:strength, moved:true };
+      OW.log(state, "battle", state.players[pid].name + ": нанятый «" + OW.UNITS[strength].name + "» захватил соседнюю провинцию у " + oldName + " (сила " + strength + ", −" + cost + " 🪙)" + (hadArmy ? " — защитники уничтожены" : "") + (hadTower ? " — башня разрушена" : ""));
+      if (defOwner >= 0 && OW.countProvinces(state, defOwner).total === 0) {
+        state.players[defOwner].alive = false;
+        OW.log(state, "warn", oldName + " полностью уничтожена!");
+      }
+    }
+    OW.syncEconomies(state);
+    afterAction(state);
+    return { ok:true };
+  };
+
+  /* Build a defense tower: own province, no tower, no army, 15 gold. */
+  OW.actions.buildTower = function (state, key, pid) {
+    if (pid == null) pid = 0;
+    const c = state.cells[key];
+    if (!c) return { ok: false, msg: "Нет такой провинции" };
+    if (c.owner !== pid) return { ok: false, msg: "Это не ваша провинция" };
+    if (c.oil) return { ok: false, msg: "На нефтяных провинциях строить башни нельзя" };
+    if (c.tower) return { ok: false, msg: "Башня здесь уже построена" };
+    if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
+    const p = state.players[pid];
+    if (OW.goldAt(state, pid, key) < C().TOWER_COST) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + C().TOWER_COST + " 🪙" };
+    recordUndo(state);
+    OW.changeGoldAt(state, pid, key, -C().TOWER_COST);
+    c.tower = true;
+    OW.log(state, "ok", p.name + ": построена оборонительная башня (−" + C().TOWER_COST + " 🪙). Она защищает соседние провинции (+" + C().TOWER_DEFENSE + " к обороне)");
+    afterAction(state);
+    return { ok: true };
+  };
+
+  /* Move / merge / attack. from must hold an army that has not moved this round. */
+  OW.actions.move = function (state, fromKey, toKey) {
+    const from = state.cells[fromKey], to = state.cells[toKey];
+    if (!from || !to) return { ok: false, msg: "Неверная клетка" };
+    const a = from.army;
+    if (!a || a.str <= 0) return { ok: false, msg: "Здесь нет армии" };
+    if (a.moved) return { ok: false, msg: "Эта армия уже ходила в этом раунде" };
+    const pid = a.owner;
+    const p = state.players[pid];
+    if (!OW.moveRange(state, fromKey, 3).includes(toKey)) return { ok:false, msg:"Цель недоступна: можно пройти до 3 своих провинций или захватить чужую на конечном шаге" };
+
+    if (to.owner === pid && to.tower) return { ok: false, msg: "На провинции с башней нельзя размещать войска" };
+    if (to.owner === pid && to.army && to.army.str + a.str > C().MAX_ARMY) {
+      return { ok: false, msg: "Сумма сил (" + (to.army.str + a.str) + ") больше 4 — армии не могут соединиться" };
+    }
+
+    // Snapshot before any successful move/merge or battle log mutation.
+    recordUndo(state);
+    // The action is spent only after the army actually changes position.
+    // A failed attack leaves the army in place and keeps its move available.
+    if (to.owner === pid) {
+      /* friendly province: move or merge */
+      if (to.army) {
+        const sum = to.army.str + a.str;
+        const destinationHadMoved = !!to.army.moved;
+        const sourceHadMoved = !!a.moved;
+        to.army.str = sum;
+        to.army.moved = destinationHadMoved || sourceHadMoved;
+        from.army = null;
+        OW.log(state, "info", p.name + ": армии соединились, сила " + sum + " («" + OW.UNITS[sum].name + "»)");
+      } else {
+        to.army = { owner: pid, str: a.str, moved: true };
+        from.army = null;
+        OW.log(state, "info", p.name + ": армия «" + OW.UNITS[a.str].name + "» перешла на соседнюю провинцию");
+      }
+    } else {
+      /* attack: neutral or enemy */
+      const D = OW.defenseOf(state, toKey);
+      const A = a.str;
+      const defOwner = to.owner;
+      const defP = defOwner >= 0 ? state.players[defOwner] : null;
+      const who = defP ? defP.name : "нейтралов";
+      const what = to.oil ? " нефтяную провинцию" : " провинцию";
+      if (A > D) {
+        a.moved = true;
+        const hadTower = to.tower;
+        const hadArmy = !!to.army;
+        const remain = A;
+        to.owner = pid;
+        if (defOwner < 0 && !to.oil) to.culture = { [pid]: 100 };
+        if (hadTower) to.tower = false;          // tower destroyed on capture
+        to.army = remain > 0 ? { owner: pid, str: remain, moved: true } : null;
+        from.army = null;
+        let msg = p.name + ": захватил" + what + " у " + who + " (сила " + A + (A === D ? " = оборона " : " > оборона ") + D + ")";
+        if (hadArmy) msg += " — защитники уничтожены";
+        if (hadTower) msg += " — башня разрушена";
+        msg += "; атакующая армия сохранила силу: " + remain;
+        OW.log(state, "battle", msg);
+        if (defOwner >= 0) {
+          const left = OW.countProvinces(state, defOwner).total;
+          if (left === 0) {
+            state.players[defOwner].alive = false;
+            OW.log(state, "warn", defP.name + " полностью уничтожена!");
+          }
+        }
+      } else {
+        OW.log(state, "battle", p.name + ": атака на" + what + " (" + who + ") невозможна: сила " + A + " не превосходит оборону " + D + ". Обе армии сохраняются.");
+      }
+    }
+    OW.syncEconomies(state);
+    afterAction(state);
+    return { ok: true };
+  };
+
+  /* ---------------- round / turn processing ---------------- */
+  OW.applyRoundEconomy = function (state, pid) {
+    OW.syncEconomies(state);
+    const p = state.players[pid], components = {};
+    for (const k of state.cellList) if (state.cells[k].owner === pid) {
+      const anchor = state.economyMap[k], id = pid + ':' + anchor;
+      (components[id] ||= { keys: [], income: 0, upkeep: 0, normal: 0, oil: 0 }).keys.push(k);
+      const c = state.cells[k];
+      if (c.oil) { components[id].income += C().OIL_INCOME; components[id].oil++; }
+      else { components[id].income += OW.provinceIncome(c); components[id].normal++; }
+      components[id].upkeep += (c.army ? OW.UNITS[c.army.str].upkeep : 0) + (c.tower ? 1 : 0);
+    }
+    let totalIncome = 0, totalUpkeep = 0;
+    for (const [id,e] of Object.entries(components)) {
+      const creditedIncome = Math.round(e.income);
+      let gold = (state.economies[id] || 0) + creditedIncome;
+      totalIncome += creditedIncome; totalUpkeep += e.upkeep;
+      if (gold >= e.upkeep) gold -= e.upkeep;
+      else {
+        let deficit = e.upkeep - gold; gold = 0;
+        const keys = OW.shuffle(e.keys.filter(k => state.cells[k].army), Math.random);
+        let lost = 0;
+        for (const k of keys) {
+          const a = state.cells[k].army;
+          while (deficit > 0 && a && a.str > 0) { a.str--; deficit--; lost++; }
+          if (a && a.str <= 0) state.cells[k].army = null;
+          if (deficit <= 0) break;
+        }
+        if (lost) OW.log(state, "warn", p.name + ": изолированная территория не смогла содержать войска — дезертировало " + lost + " уровней силы.");
+      }
+      state.economies[id] = gold;
+    }
+    p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
+    p.lastEconomy = { income: totalIncome, upkeep: totalUpkeep };
+    return p.lastEconomy;
+  };
+
+  OW.endTurn = function (state) {
+    if (state.phase !== "player") return { ok: false, msg: "Сейчас не ваш ход" };
+    // Starting the next turn permanently seals this turn's action history.
+    state.undoHistory = [];
+    state.phase = "ai";
+    const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
+    for (const pid of order) {
+      if (state.phase === "over") break;
+      OW.aiTurn(state, pid);
+    }
+    if (state.phase !== "over") {
+      state.round++;
+      // Culture shifts toward each province's current owner before income is calculated.
+      for (const k of state.cellList) OW.assimilateCell(state.cells[k]);
+      for (const p of state.players) {
+        if (!p.alive) continue;
+        OW.applyRoundEconomy(state, p.id);
+      }
+      for (const k of state.cellList) {
+        const c = state.cells[k];
+        if (c.army) c.army.moved = false;
+      }
+      OW.log(state, "info", "—— Раунд " + state.round + " ——");
+      state.phase = "player";
+    }
+    state.selected = null;
+    state.hover = null;
+    afterAction(state);
+    return { ok: true };
+  };
+})();

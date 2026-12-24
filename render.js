@@ -1,0 +1,665 @@
+/* Oil Wars — canvas renderer + camera + pointer input (mouse/touch/pinch) */
+(function () {
+  const OW = globalThis.OW = globalThis.OW || {};
+  const BG = "#284d5b";
+  const TERRAIN = {
+    plain: "#719B61", desert: "#B7A16F", mountain: "#85827B",
+    forest: "#71958D", special: "#A28B80"
+  };
+  function hash2(q, r) {
+    const v = Math.sin(q * 127.1 + r * 311.7 + q * r * 17.13) * 43758.5453;
+    return v - Math.floor(v);
+  }
+  function terrainAt(q, r) {
+    // Smooth deterministic bands create broad biome patches without changing gameplay cells.
+    const n = Math.sin(q * .31 + r * .17) * .28 + Math.cos(r * .27 - q * .13) * .24 + hash2(q, r) * .48;
+    if (n > .69) return "mountain";
+    if (n > .48) return "forest";
+    if (n < -.36) return "desert";
+    if (n < -.18) return "special";
+    return "plain";
+  }
+  function rgb(hex) { return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]; }
+
+  const R = {
+    canvas: null, ctx: null, hooks: {},
+    W: 0, H: 0, dpr: 1,
+    view: { scale: 1, ox: 0, oy: 0, fitScale: 1 },
+    pointers: new Map(), pinchDist: 0, dragStart: null, dragMoved: false,
+    bounds: null, sprites: {},
+  };
+
+  function computeBounds(state) {
+    const s = OW.C.BASE_HEX;
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      const p = OW.hex.pixel(c.q, c.r, s);
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    }
+    return { minX, maxX, minY, maxY };
+  }
+
+  function fit() {
+    const state = OW.state;
+    if (!state || !R.W) return;
+    if (!R.bounds) R.bounds = computeBounds(state);
+    const b = R.bounds;
+    const s = OW.C.BASE_HEX;
+    const bw = (b.maxX - b.minX) + s * Math.sqrt(3) * 2;
+    const bh = (b.maxY - b.minY) + s * 2 * 2;
+    const sc = Math.min(R.W / bw, R.H / bh) * 0.96;
+    R.view.fitScale = OW.clamp(sc, 0.2, 2.5);
+    R.view.scale = R.view.fitScale;
+    R.view.ox = R.W / 2 - ((b.minX + b.maxX) / 2) * R.view.scale;
+    R.view.oy = R.H / 2 - ((b.minY + b.maxY) / 2) * R.view.scale;
+    clampCamera();
+  }
+
+  function resize() {
+    const parent = R.canvas.parentElement;
+    const rect = parent.getBoundingClientRect();
+    const hadSize = R.W > 0 && R.H > 0;
+    // Preserve the world point at the center of the viewport when the map
+    // container changes size (for example, when the deploy hint wraps on iOS).
+    const centerWorld = hadSize ? {
+      x: (R.W / 2 - R.view.ox) / R.view.scale,
+      y: (R.H / 2 - R.view.oy) / R.view.scale,
+    } : null;
+    R.W = Math.max(50, rect.width); R.H = Math.max(50, rect.height);
+    R.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    R.canvas.width = Math.round(R.W * R.dpr);
+    R.canvas.height = Math.round(R.H * R.dpr);
+    R.canvas.style.width = R.W + "px";
+    R.canvas.style.height = R.H + "px";
+    if (!hadSize) {
+      fit();
+    } else {
+      // Keep the user's zoom level and camera position; only recenter the
+      // same world point in the resized viewport.
+      if (OW.state) {
+        if (!R.bounds) R.bounds = computeBounds(OW.state);
+        const b = R.bounds, s = OW.C.BASE_HEX;
+        const bw = (b.maxX - b.minX) + s * Math.sqrt(3) * 2;
+        const bh = (b.maxY - b.minY) + s * 2 * 2;
+        R.view.fitScale = OW.clamp(Math.min(R.W / bw, R.H / bh) * 0.96, 0.2, 2.5);
+      }
+      R.view.ox = R.W / 2 - centerWorld.x * R.view.scale;
+      R.view.oy = R.H / 2 - centerWorld.y * R.view.scale;
+      clampCamera();
+    }
+    requestDraw();
+  }
+
+  function toWorld(sx, sy) {
+    return { x: (sx - R.view.ox) / R.view.scale, y: (sy - R.view.oy) / R.view.scale };
+  }
+  function toScreen(wx, wy) {
+    return { x: wx * R.view.scale + R.view.ox, y: wy * R.view.scale + R.view.oy };
+  }
+  function hexAt(sx, sy) {
+    const state = OW.state;
+    if (!state) return null;
+    const w = toWorld(sx, sy);
+    const h = OW.hex.pixelToHex(w.x, w.y, OW.C.BASE_HEX);
+    const key = OW.hex.key(h.q, h.r);
+    return state.cells[key] ? key : null;
+  }
+
+  function clampCamera() {
+    if (!R.bounds || !R.W || !R.H) return;
+    const b = R.bounds, s = OW.C.BASE_HEX * R.view.scale;
+    const marginX = s * Math.sqrt(3), marginY = s;
+    // Keep at least a sliver of the board (one cell radius) in the viewport.
+    R.view.ox = OW.clamp(R.view.ox, -b.maxX * R.view.scale - marginX,
+      R.W - b.minX * R.view.scale + marginX);
+    R.view.oy = OW.clamp(R.view.oy, -b.maxY * R.view.scale - marginY,
+      R.H - b.minY * R.view.scale + marginY);
+  }
+
+  function zoomAt(sx, sy, factor) {
+    const v = R.view;
+    const minS = v.fitScale * 0.55, maxS = 4;
+    const ns = OW.clamp(v.scale * factor, minS, maxS);
+    const w = toWorld(sx, sy);
+    v.scale = ns;
+    v.ox = sx - w.x * ns;
+    v.oy = sy - w.y * ns;
+    clampCamera();
+    requestDraw();
+  }
+
+  /* ---------------- drawing ---------------- */
+  function hexPath(ctx, cx, cy, s) {
+    const pts = OW.hex.corners(cx, cy, s);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < 6; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+  }
+
+  function drawDerrick(ctx, x, y, s, ownerColor) {
+    ctx.save();
+    const base = ownerColor || "#8b9299";
+    // Wide owner-coloured industrial pad: readable at small zoom levels.
+    ctx.beginPath(); ctx.ellipse(x, y + s*.23, s*.43, s*.20, 0, 0, Math.PI*2);
+    ctx.fillStyle = base; ctx.globalAlpha = .96; ctx.fill();
+    ctx.lineWidth = Math.max(1.5,s*.035); ctx.strokeStyle = "rgba(18,25,29,.9)"; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y+s*.18, s*.34, s*.13, 0, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(20,25,27,.45)"; ctx.fill();
+    // Taller derrick: increase only its vertical silhouette by 25%; keep the pad unchanged.
+    ctx.translate(0, y);
+    ctx.scale(1, 1.50);
+    const top=-s*.48, bot=s*.18, half=s*.29;
+    ctx.lineCap="round"; ctx.lineJoin="round";
+    ctx.strokeStyle="#171b1d"; ctx.lineWidth=Math.max(3,s*.075);
+    ctx.beginPath();
+    ctx.moveTo(x-half,bot); ctx.lineTo(x,top); ctx.lineTo(x+half,bot);
+    ctx.moveTo(x-half*.72,-s*.02);ctx.lineTo(x+half*.72,-s*.02);
+    ctx.moveTo(x-half*.48,-s*.22);ctx.lineTo(x+half*.48,-s*.22);
+    ctx.moveTo(x-half,bot);ctx.lineTo(x+half,bot);
+    ctx.moveTo(x-half*.68,s*.02);ctx.lineTo(x+half*.56,-s*.28);
+    ctx.moveTo(x+half*.68,s*.02);ctx.lineTo(x-half*.56,-s*.28);
+    ctx.stroke();
+    ctx.strokeStyle="#687176";ctx.lineWidth=Math.max(1.2,s*.022);
+    ctx.beginPath();ctx.moveTo(x-half*.72,-s*.02);ctx.lineTo(x+half*.72,-s*.02);ctx.moveTo(x-half*.48,-s*.22);ctx.lineTo(x+half*.48,-s*.22);ctx.stroke();
+    // top beam and counterweight
+    ctx.strokeStyle="#171b1d";ctx.lineWidth=Math.max(4,s*.085);
+    ctx.beginPath();ctx.moveTo(x-s*.31,-s*.43);ctx.lineTo(x+s*.29,-s*.33);ctx.stroke();
+    ctx.fillStyle="#d2a23b";ctx.beginPath();ctx.arc(x-s*.31,-s*.43,s*.055,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#252b2e";ctx.fillRect(x+s*.12,-s*.12,s*.13,s*.28);
+    ctx.strokeStyle="#9aa2a3";ctx.lineWidth=Math.max(1,s*.02);ctx.strokeRect(x+s*.12,-s*.12,s*.13,s*.28);
+    ctx.restore();
+  }
+
+  function drawTower(ctx, x, y, s, ownerColor) {
+    ctx.save();
+    const w=s*.23,h=s*.43, faction=ownerColor||"#d7dce2";
+    ctx.fillStyle="rgba(10,18,24,.25)";ctx.beginPath();ctx.ellipse(x,y+s*.25,s*.28,s*.11,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#b9c0c3";ctx.strokeStyle="#535d60";ctx.lineWidth=Math.max(1.2,s*.03);
+    ctx.fillRect(x-w,y-h*.35,w*2,h*.95);ctx.strokeRect(x-w,y-h*.35,w*2,h*.95);
+    ctx.fillStyle="#d9ddda";ctx.fillRect(x-w*1.12,y-h*.55,w*2.24,h*.22);ctx.strokeRect(x-w*1.12,y-h*.55,w*2.24,h*.22);
+    for(let i=-1;i<=1;i++){ctx.fillStyle="#707a7d";ctx.fillRect(x+i*w*.62-w*.14,y-h*.66,w*.28,h*.16);}
+    ctx.fillStyle="#465155";ctx.fillRect(x-s*.045,y+h*.08,s*.09,h*.5);
+    // small faction pennant
+    ctx.strokeStyle="#30393c";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(x+w*.82,y-h*.58);ctx.lineTo(x+w*.82,y-h*1.02);ctx.stroke();
+    ctx.fillStyle=faction;ctx.beginPath();ctx.moveTo(x+w*.84,y-h*1.0);ctx.lineTo(x+w*1.48,y-h*.86);ctx.lineTo(x+w*.84,y-h*.7);ctx.closePath();ctx.fill();
+    ctx.restore();
+  }
+
+  function drawUnitIcon(ctx, str, x, y, r) {
+    ctx.save();
+    ctx.strokeStyle = "#0b1020";
+    ctx.fillStyle = "#0b1020";
+    ctx.lineWidth = Math.max(1.6, r * 0.16);
+    ctx.lineCap = "round";
+    if (str === 1) {
+      // peasant: pitchfork
+      ctx.beginPath();
+      ctx.moveTo(x, y + r * 0.7); ctx.lineTo(x, y - r * 0.1);
+      ctx.moveTo(x - r * 0.45, y - r * 0.55); ctx.lineTo(x - r * 0.45, y - r * 0.1);
+      ctx.moveTo(x, y - r * 0.75); ctx.lineTo(x, y - r * 0.1);
+      ctx.moveTo(x + r * 0.45, y - r * 0.55); ctx.lineTo(x + r * 0.45, y - r * 0.1);
+      ctx.moveTo(x - r * 0.45, y - r * 0.55); ctx.quadraticCurveTo(x, y - r * 0.85, x + r * 0.45, y - r * 0.55);
+      ctx.stroke();
+    } else if (str === 2) {
+      // spearman: spear
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.65, y + r * 0.65); ctx.lineTo(x + r * 0.35, y - r * 0.35);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + r * 0.15, y - r * 0.75);
+      ctx.lineTo(x + r * 0.75, y - r * 0.15);
+      ctx.lineTo(x + r * 0.35, y - r * 0.35);
+      ctx.closePath(); ctx.fill();
+    } else if (str === 3) {
+      // baron: crown
+      const w = r * 0.8, h = r * 0.55, yb = y + r * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(x - w, yb);
+      ctx.lineTo(x - w, y - h * 0.4);
+      ctx.lineTo(x - w * 0.5, y + r * 0.05);
+      ctx.lineTo(x, y - h);
+      ctx.lineTo(x + w * 0.5, y + r * 0.05);
+      ctx.lineTo(x + w, y - h * 0.4);
+      ctx.lineTo(x + w, yb);
+      ctx.closePath(); ctx.fill();
+    } else {
+      // knight: shield with cross
+      const w = r * 0.75, h = r * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x - w, y - h * 0.5);
+      ctx.lineTo(x + w, y - h * 0.5);
+      ctx.lineTo(x + w, y + h * 0.1);
+      ctx.quadraticCurveTo(x + w, y + h * 0.75, x, y + h * 0.85);
+      ctx.quadraticCurveTo(x - w, y + h * 0.75, x - w, y + h * 0.1);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#f8fafc";
+      ctx.lineWidth = Math.max(1.4, r * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(x, y - h * 0.35); ctx.lineTo(x, y + h * 0.45);
+      ctx.moveTo(x - w * 0.55, y - h * 0.05); ctx.lineTo(x + w * 0.55, y - h * 0.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawArmy(ctx, x, y, s, army, ownerColor, t) {
+    // Static unit placement avoids forcing a full-map redraw every animation frame.
+
+    const r = s * 0.37;
+    const bounce = army.owner === 0 && !army.moved ? Math.max(0, Math.sin(t / 145)) * s * 0.16 : 0;
+    y -= bounce;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = ownerColor;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, s * 0.05);
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.stroke();
+    const sprite = R.sprites[army.str];
+    if (sprite && sprite.complete && sprite.naturalWidth) {
+      const iw = s * 1.06, ih = s * 1.22;
+      ctx.drawImage(sprite, x-iw/2, y-ih*0.62, iw, ih);
+    } else drawUnitIcon(ctx, army.str, x, y, r * 0.92);
+    // strength pips under the badge
+    const n = army.str;
+    const pr = Math.max(1.6, s * 0.045);
+    const gap = pr * 2.6;
+    const totalW = gap * (n - 1);
+    ctx.fillStyle = "#f8fafc";
+    for (let i = 0; i < n; i++) {
+      ctx.beginPath();
+      ctx.arc(x - totalW / 2 + i * gap, y + r + s * 0.13, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (army.moved) {
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.arc(x, y, r + s * 0.07, 0, Math.PI * 2);
+      ctx.strokeStyle = "#0b1020"; ctx.lineWidth = Math.max(2, s * 0.06); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  function shade(hex, f) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    r = Math.round(r * f); g = Math.round(g * f); b = Math.round(b * f);
+    return "rgb(" + r + "," + g + "," + b + ")";
+  }
+
+
+  // One edge for every owned-territory boundary. Internal edges between cells
+  // of the same state are deliberately omitted; disconnected components simply
+  // produce separate outlines through their own exposed edges.
+  function getTerritoryEdges(state) {
+    const edgeCorners = [[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]];
+    const edges = [];
+    for (const key of state.cellList) {
+      const cell = state.cells[key];
+      if (!cell || cell.owner < 0) continue;
+      const center = OW.hex.pixel(cell.q, cell.r, OW.C.BASE_HEX);
+      const corners = OW.hex.corners(center.x, center.y, OW.C.BASE_HEX * 0.96);
+      const neighbors = OW.hex.neighbors(cell.q, cell.r);
+      for (let d = 0; d < 6; d++) {
+        const nk = neighbors[d].key;
+        const neighbor = state.cells[nk];
+        if (neighbor && neighbor.owner === cell.owner) continue;
+        // Between two player states, draw the shared edge only once.
+        if (neighbor && neighbor.owner >= 0 && key > nk) continue;
+        const pair = edgeCorners[d];
+        edges.push({
+          key, neighborKey: neighbor ? nk : null,
+          owner: cell.owner,
+          neighborOwner: neighbor && neighbor.owner >= 0 ? neighbor.owner : null,
+          a: corners[pair[0]], b: corners[pair[1]],
+        });
+      }
+    }
+    return edges;
+  }
+
+  // Oil provinces receive a matte petroleum-black perimeter. Where an oil
+  // hex touches another player's territory, leave that shared edge to the
+  // brighter silver political border drawn immediately afterwards.
+  function drawOilCellBorders(ctx, state, size) {
+    const edgeCorners = [[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]];
+    ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const key of state.cellList) {
+      const cell = state.cells[key];
+      if (!cell || !cell.oil) continue;
+      const center = OW.hex.pixel(cell.q, cell.r, OW.C.BASE_HEX);
+      const corners = OW.hex.corners(center.x, center.y, OW.C.BASE_HEX * 0.96);
+      const neighbors = OW.hex.neighbors(cell.q, cell.r);
+      for (let d = 0; d < 6; d++) {
+        const neighbor = state.cells[neighbors[d].key];
+        // Political borders between two different owners stay silver.
+        if (neighbor && cell.owner >= 0 && neighbor.owner >= 0 && cell.owner !== neighbor.owner) continue;
+        const pair = edgeCorners[d];
+        const a = toScreen(corners[pair[0]].x, corners[pair[0]].y);
+        const b = toScreen(corners[pair[1]].x, corners[pair[1]].y);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = "rgba(8,10,11,0.96)";
+        ctx.lineWidth = Math.max(3.4, size * 0.105); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = "rgba(49,56,59,0.98)";
+        ctx.lineWidth = Math.max(2.2, size * 0.067); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTerritoryBorders(ctx, state, size) {
+    const edges = getTerritoryEdges(state);
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const edge of edges) {
+      const a = toScreen(edge.a.x, edge.a.y);
+      const b = toScreen(edge.b.x, edge.b.y);
+      // Metallic silver territory edge: dark bevel underneath, bright steel centre,
+      // and a narrow highlight. Shared player borders are drawn once by getTerritoryEdges.
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = "rgba(12,19,25,0.88)";
+      ctx.lineWidth = Math.max(3.6, size * 0.107);
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      gradient.addColorStop(0, "#aebbc3");
+      gradient.addColorStop(0.22, "#ffffff");
+      gradient.addColorStop(0.5, "#dce4e9");
+      gradient.addColorStop(0.78, "#ffffff");
+      gradient.addColorStop(1, "#b7c4cc");
+      ctx.strokeStyle = gradient;
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = Math.max(2.5, size * 0.068);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function draw(t) {
+    const ctx = R.ctx;
+    const state = OW.state;
+    ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, R.W, R.H);
+    if (!state) return;
+    const s = OW.C.BASE_HEX * R.view.scale;
+    const sel = state.selected ? state.cells[state.selected] : null;
+    const selArmy = sel && sel.owner === 0 && sel.army && !sel.army.moved ? sel.army : null;
+
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      const owner = c.owner >= 0 ? state.players[c.owner] : null;
+      // Illustrated terrain first; the political tint is layered above it at 55%.
+      const biome = terrainAt(c.q, c.r);
+      hexPath(ctx, sp.x, sp.y, s * 0.96);
+      ctx.fillStyle = TERRAIN[biome]; ctx.fill();
+      ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96);ctx.clip();
+      const seed=hash2(c.q,c.r);
+      // painted terrain details are deliberately restrained so pieces remain legible
+      if (biome === "forest") {
+        for(let i=0;i<3;i++){const dx=(hash2(c.q+i+2,c.r)*.62-.31)*s,dy=(hash2(c.q,c.r+i+5)*.42-.21)*s;
+          ctx.fillStyle=i%2?"#416f55":"#315d49";ctx.beginPath();ctx.arc(sp.x+dx,sp.y+dy,s*.13,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle="#8da77a";ctx.beginPath();ctx.arc(sp.x+dx-s*.035,sp.y+dy-s*.035,s*.045,0,Math.PI*2);ctx.fill();}
+      } else if (biome === "mountain") {
+        ctx.fillStyle="#777a78";ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+s*.22);ctx.lineTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.28,sp.y+s*.22);ctx.closePath();ctx.fill();
+        ctx.fillStyle="#d9d8ce";ctx.beginPath();ctx.moveTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.04,sp.y-s*.13);ctx.lineTo(sp.x-s*.02,sp.y-s*.16);ctx.lineTo(sp.x-s*.13,sp.y-s*.08);ctx.closePath();ctx.fill();
+      } else if (biome === "desert") {
+        ctx.strokeStyle="rgba(112,82,45,.28)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.35,sp.y+s*.08);ctx.quadraticCurveTo(sp.x,sp.y-s*.08,sp.x+s*.36,sp.y+s*.02);ctx.stroke();
+        if(seed>.55){ctx.strokeStyle="#55784a";ctx.lineWidth=Math.max(1,s*.025);ctx.beginPath();ctx.moveTo(sp.x+s*.18,sp.y+s*.2);ctx.lineTo(sp.x+s*.18,sp.y-s*.12);ctx.moveTo(sp.x+s*.18,sp.y);ctx.lineTo(sp.x+s*.08,sp.y-s*.07);ctx.stroke();}
+      } else {
+        ctx.fillStyle="rgba(245,231,173,.16)";ctx.beginPath();ctx.arc(sp.x-s*.2,sp.y-s*.18,s*.07,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle="rgba(55,91,55,.24)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.3,sp.y+s*.18);ctx.lineTo(sp.x+s*.26,sp.y-s*.14);ctx.stroke();
+      }
+      ctx.restore();
+      if (owner) { hexPath(ctx,sp.x,sp.y,s*.96);ctx.fillStyle=owner.color;ctx.globalAlpha=.55;ctx.fill();ctx.globalAlpha=1; }
+      // Subtle cell grid, stronger only on the edge of the playable tile.
+      hexPath(ctx, sp.x, sp.y, s * 0.96);
+      ctx.strokeStyle = "rgba(31,43,38,.22)"; ctx.lineWidth = Math.max(.7,s*.018); ctx.stroke();
+    }
+
+    // Oil-cell perimeter first; silver political borders take precedence on shared edges.
+    drawOilCellBorders(ctx, state, s);
+    // Draw only the outer borders of each connected state component.
+    drawTerritoryBorders(ctx, state, s);
+
+    // Culture markers: segmented by foreign cultures; size follows total foreign share.
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      if (!c || c.oil || c.owner < 0) continue;
+      const culture = OW.ensureCulture(c);
+      const foreign = Object.entries(culture || {}).filter(([id,v]) => Number(id) !== c.owner && Number(v) > 0.5).sort((a,b)=>Number(b[1])-Number(a[1]));
+      const foreignTotal = foreign.reduce((sum,entry)=>sum+Number(entry[1]),0);
+      if (foreignTotal < 0.8) continue;
+      const p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp = toScreen(p.x,p.y);
+      const radius = s * (0.045 + 0.12 * Math.sqrt(foreignTotal / 100));
+      const x = sp.x + s * 0.34, y = sp.y - s * 0.30;
+      let angle = -Math.PI/2;
+      ctx.save(); ctx.beginPath(); ctx.arc(x,y,radius+Math.max(1,s*.012),0,Math.PI*2); ctx.fillStyle='rgba(12,16,22,.9)'; ctx.fill();
+      for (const [id,value] of foreign) {
+        const sweep = Math.PI*2*Number(value)/foreignTotal;
+        ctx.beginPath(); ctx.moveTo(x,y); ctx.arc(x,y,radius,angle,angle+sweep); ctx.closePath();
+        ctx.fillStyle = state.players[Number(id)] ? state.players[Number(id)].color : '#999'; ctx.fill(); angle += sweep;
+      }
+      ctx.restore();
+    }
+
+    // Place symbols above the border layer so outlines never obscure units or structures.
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      const owner = c.owner >= 0 ? state.players[c.owner] : null;
+      if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
+      if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
+      if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
+    }
+
+    // Tower placement is restricted to owned, non-oil, empty provinces.
+    if (state.deployMode === "tower" && state.phase === "player") {
+      for (const k of state.cellList) {
+        const c = state.cells[k];
+        if (c.owner !== 0 || c.oil || c.tower || c.army) continue;
+        const p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+        ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
+        ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+
+    // Recruitment placement highlights: owned provinces, plus adjacent hostile/neutral
+    // cells that the selected unit can capture with its strength.
+    if (state.deployMode && state.deployMode !== "tower" && state.phase === "player") {
+      for (const k of state.cellList) {
+        if (!OW.canDeployAt(state, k, 0, state.deployMode)) continue;
+        const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+        ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
+        ctx.strokeStyle = c.owner === 0 ? "#4ade80" : "#fbbf24";
+        ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+
+    // Friendly movement range and reachable final-step attack targets.
+    if (selArmy && sel) {
+      const reachable = new Set(OW.moveRange(state, sel.key, 3));
+      for (const nk of reachable) {
+        const n = state.cells[nk], p = OW.hex.pixel(n.q,n.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+        if (n.owner !== 0) {
+          const pr=OW.predict(state,sel.key,nk);
+          ctx.beginPath();ctx.arc(sp.x,sp.y,s*0.42,0,Math.PI*2);
+          ctx.strokeStyle=pr.win?"#f87171":"#7f1d1d";ctx.lineWidth=Math.max(2,s*0.07);ctx.stroke();
+        }
+      }
+      for (const nk of reachable) {
+        const n=state.cells[nk], p=OW.hex.pixel(n.q,n.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+        ctx.beginPath();ctx.arc(sp.x,sp.y,s*0.37,0,Math.PI*2);
+        ctx.strokeStyle="#4ade80";ctx.globalAlpha=0.9;ctx.lineWidth=Math.max(2,s*0.07);ctx.stroke();ctx.globalAlpha=1;
+      }
+    }
+
+    // hover
+    if (state.hover && state.cells[state.hover]) {
+      const c = state.cells[state.hover];
+      const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      hexPath(ctx, sp.x, sp.y, s * 0.96);
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = Math.max(1.4, s * 0.04);
+      ctx.stroke();
+    }
+
+    // selection pulse
+    if (sel) {
+      const p = OW.hex.pixel(sel.q, sel.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      const pulse = 0.65 + 0.35 * Math.sin(t / 240);
+      hexPath(ctx, sp.x, sp.y, s * 1.02);
+      ctx.strokeStyle = "rgba(255,255,255," + pulse.toFixed(3) + ")";
+      ctx.lineWidth = Math.max(2.5, s * 0.09);
+      ctx.shadowColor = "#ffffff";
+      ctx.shadowBlur = 12 * pulse;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  let drawPending = false;
+  function hasReadyPlayerUnits() {
+    const st = OW.state;
+    return !!(st && st.phase === "player" && st.cellList.some(k => {
+      const c = st.cells[k]; return c.owner === 0 && c.army && !c.army.moved;
+    }));
+  }
+  let animationTimer = null;
+  function requestDraw() {
+    if (drawPending || !R.ctx) return;
+    drawPending = true;
+    requestAnimationFrame((t) => {
+      drawPending = false;
+      draw(t || 0);
+      if (hasReadyPlayerUnits() && animationTimer === null) {
+        animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 50);
+      }
+    });
+  }
+
+  /* ---------------- input ---------------- */
+  function bind() {
+    const cv = R.canvas;
+    cv.style.touchAction = "none";
+    cv.addEventListener("pointerdown", (e) => {
+      cv.setPointerCapture(e.pointerId);
+      const r = cv.getBoundingClientRect();
+      R.pointers.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (R.pointers.size === 2) {
+        const pts = [...R.pointers.values()];
+        R.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+      if (R.pointers.size === 1) {
+        R.dragStart = { x: e.clientX - r.left, y: e.clientY - r.top };
+        R.dragMoved = false;
+      }
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (!R.pointers.has(e.pointerId)) {
+        // hover (mouse only)
+        if (e.pointerType === "mouse") {
+          const r = cv.getBoundingClientRect();
+          const key = hexAt(e.clientX - r.left, e.clientY - r.top);
+          if (OW.state && key !== OW.state.hover) {
+            OW.state.hover = key;
+            if (R.hooks.onCellHover) R.hooks.onCellHover(key);
+            requestDraw();
+          }
+        }
+        return;
+      }
+      const r = cv.getBoundingClientRect();
+      const prev = R.pointers.get(e.pointerId);
+      const cur = { x: e.clientX - r.left, y: e.clientY - r.top };
+      R.pointers.set(e.pointerId, cur);
+      if (R.pointers.size === 1) {
+        const dx = cur.x - prev.x, dy = cur.y - prev.y;
+        if (R.dragStart && Math.hypot(cur.x - R.dragStart.x, cur.y - R.dragStart.y) > 7) R.dragMoved = true;
+        if (R.dragMoved) {
+          R.view.ox += dx;
+          R.view.oy += dy;
+          clampCamera();
+          requestDraw();
+        }
+      } else if (R.pointers.size === 2) {
+        const pts = [...R.pointers.values()];
+        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (R.pinchDist > 0 && d > 0) {
+          const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+          zoomAt(mx, my, d / R.pinchDist);
+          R.dragMoved = true;
+        }
+        R.pinchDist = d;
+      }
+    });
+    const up = (e) => {
+      const wasSingle = R.pointers.size === 1;
+      const wasMoved = R.dragMoved;
+      R.pointers.delete(e.pointerId);
+      if (R.pointers.size < 2) R.pinchDist = 0;
+      if (wasSingle && !wasMoved && e.type === "pointerup") {
+        const r = cv.getBoundingClientRect();
+        const key = hexAt(e.clientX - r.left, e.clientY - r.top);
+        if (R.hooks.onCellClick) R.hooks.onCellClick(key);
+      }
+      if (R.pointers.size === 0) R.dragStart = null;
+      requestDraw();
+    };
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", up);
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }, { passive: false });
+    cv.addEventListener("pointerleave", () => {
+      if (OW.state && OW.state.hover) { OW.state.hover = null; if (R.hooks.onCellHover) R.hooks.onCellHover(null); requestDraw(); }
+    });
+  }
+
+  OW.render = {
+    init(canvas, hooks) {
+      R.canvas = canvas;
+      R.ctx = canvas.getContext("2d");
+      if (typeof Image !== "undefined") ["peasant","spearman","knight","paladin"].forEach((name,i)=>{ const im=new Image(); im.onload=requestDraw; im.src="./"+name+".png"; R.sprites[i+1]=im; });
+      R.hooks = hooks || {};
+      bind();
+      resize();
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => resize()).observe(canvas.parentElement);
+      } else {
+        window.addEventListener("resize", resize);
+      }
+      window.addEventListener("orientationchange", () => setTimeout(resize, 200));
+      requestDraw();
+    },
+    resize,
+    fit,
+    focusCell(key) {
+      const cell = OW.state && OW.state.cells[key];
+      if (!cell || !R.W || !R.H) return false;
+      const point = OW.hex.pixel(cell.q, cell.r, OW.C.BASE_HEX);
+      R.view.ox = R.W / 2 - point.x * R.view.scale;
+      R.view.oy = R.H / 2 - point.y * R.view.scale;
+      clampCamera();
+      requestDraw();
+      return true;
+    },
+    setState() { R.bounds = null; fit(); requestDraw(); },
+    // Redraw on demand; a lightweight 20 fps loop runs only while player units can move.
+    redraw() { requestDraw(); },
+    hexAt,
+    getTerritoryEdges,
+  };
+})();

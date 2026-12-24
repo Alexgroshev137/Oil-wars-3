@@ -1,0 +1,150 @@
+/* Oil Wars — map generation: big hex map, 8 capitals, connected territories, neutral land, oil fields */
+(function () {
+  const OW = globalThis.OW = globalThis.OW || {};
+
+  function pickCapitals(rand, R, cells) {
+    const list = Object.values(cells).filter((c) => OW.hex.dist(c.q, c.r, 0, 0) <= R - 2);
+    for (let attempt = 0; attempt < 3000; attempt++) {
+      const picks = [];
+      // one capital near the center, others spread out
+      const center = list.filter((c) => OW.hex.dist(c.q, c.r, 0, 0) <= 2);
+      picks.push(center[Math.floor(rand() * center.length)]);
+      let tries = 0;
+      while (picks.length < OW.C.PLAYER_COUNT && tries++ < 400) {
+        const cand = list[Math.floor(rand() * list.length)];
+        if (OW.hex.dist(cand.q, cand.r, 0, 0) < 3) continue;
+        let ok = true;
+        for (const p of picks) {
+          if (OW.hex.dist(cand.q, cand.r, p.q, p.r) < 3) { ok = false; break; }
+        }
+        if (ok) picks.push(cand);
+      }
+      if (picks.length < OW.C.PLAYER_COUNT) continue;
+      let ok = true;
+      for (let i = 0; i < picks.length && ok; i++)
+        for (let j = i + 1; j < picks.length && ok; j++)
+          if (OW.hex.dist(picks[i].q, picks[i].r, picks[j].q, picks[j].r) < 3) ok = false;
+      if (ok) return picks.map((p, i) => ({ q: p.q, r: p.r, key: OW.hex.key(p.q, p.r), owner: i }));
+    }
+    // Deterministic farthest-point fallback for large player counts.
+    const picks = [];
+    const candidates = list.slice();
+    while (picks.length < OW.C.PLAYER_COUNT && candidates.length) {
+      let best = null, bestScore = -1;
+      for (const cand of candidates) {
+        const score = picks.length ? Math.min(...picks.map(p => OW.hex.dist(cand.q,cand.r,p.q,p.r))) : OW.hex.dist(cand.q,cand.r,0,0);
+        if (score > bestScore) { bestScore = score; best = cand; }
+      }
+      if (!best) break;
+      picks.push(best);
+      candidates.splice(candidates.indexOf(best),1);
+    }
+    return picks.map((p, i) => ({ q:p.q, r:p.r, key:OW.hex.key(p.q,p.r), owner:i }));
+  }
+
+  /* Territory growth: Dijkstra from capitals with random edge weights.
+     Every cell is claimed by the first frontier that reaches it, so each
+     empire's territory is guaranteed connected to its capital. */
+  function assignTerritories(rand, cells, cellList, capitals) {
+    const heap = capitals.map((c) => ({ key: c.key, d: rand() * 0.5, owner: c.owner }));
+    const claimed = {};
+    while (heap.length) {
+      let mi = 0;
+      for (let i = 1; i < heap.length; i++) if (heap[i].d < heap[mi].d) mi = i;
+      const cur = heap.splice(mi, 1)[0];
+      if (claimed[cur.key]) continue;
+      claimed[cur.key] = true;
+      cells[cur.key].owner = cur.owner;
+      const [q, r] = OW.hex.parseKey(cur.key);
+      for (const n of OW.hex.neighbors(q, r)) {
+        if (!cells[n.key] || claimed[n.key]) continue;
+        heap.push({ key: n.key, d: cur.d + 1 + rand() * 2.2, owner: cur.owner });
+      }
+    }
+    // safety: any unassigned cell becomes neutral
+    for (const k of cellList) if (cells[k].owner === undefined || cells[k].owner === null) cells[k].owner = -1;
+  }
+
+  function countOwner(cells, pid) {
+    let n = 0;
+    for (const k in cells) if (cells[k].owner === pid) n++;
+    return n;
+  }
+
+  function isConnected(cells, capitalKey, pid) {
+    const seen = {};
+    const q = [capitalKey];
+    seen[capitalKey] = true;
+    let cnt = 0;
+    while (q.length) {
+      const k = q.pop();
+      cnt++;
+      const [cq, cr] = OW.hex.parseKey(k);
+      for (const n of OW.hex.neighbors(cq, cr)) {
+        const c = cells[n.key];
+        if (c && c.owner === pid && !seen[n.key]) { seen[n.key] = true; q.push(n.key); }
+      }
+    }
+    return cnt === countOwner(cells, pid);
+  }
+
+  /* Carve neutral provinces out of empires, never breaking connectivity. */
+  function carveNeutrals(rand, cells, cellList, capitals) {
+    const total = cellList.length;
+    const target = Math.round(total * OW.C.NEUTRAL_SHARE);
+    const capKeys = {};
+    for (const c of capitals) capKeys[c.key] = true;
+    const cand = OW.shuffle(
+      cellList.filter((k) => cells[k].owner >= 0 && !capKeys[k]),
+      rand
+    );
+    let neutral = 0;
+    for (const k of cand) {
+      if (neutral >= target) break;
+      const c = cells[k];
+      const owner = c.owner;
+      const cap = capitals.find((cp) => cp.owner === owner);
+      c.owner = -1;
+      if (!isConnected(cells, cap.key, owner)) c.owner = owner;
+      else neutral++;
+    }
+  }
+
+  function placeOil(rand, cells, cellList, capitals) {
+    const oilTarget = Math.round((10 + Math.floor(rand() * 4)) * 1.15); // about 15% more oil provinces
+    const placed = [];
+    const cand = OW.shuffle(cellList.slice(), rand);
+    for (const k of cand) {
+      if (placed.length >= oilTarget) break;
+      const [q, r] = OW.hex.parseKey(k);
+      let ok = true;
+      for (const p of placed) {
+        const [pq, pr] = OW.hex.parseKey(p);
+        if (OW.hex.dist(q, r, pq, pr) < OW.C.OIL_MIN_DIST) { ok = false; break; }
+      }
+      if (ok) { cells[k].oil = true; placed.push(k); }
+    }
+    return placed;
+  }
+
+  OW.genMap = function (seed) {
+    const rand = OW.mulberry32(seed);
+    const R = OW.C.MAP_RADIUS;
+    const cells = {};
+    const cellList = [];
+    for (const { q, r } of OW.hex.cellsInRadius(R)) {
+      const dist = OW.hex.dist(q, r, 0, 0);
+      const angle = Math.atan2(r, q + r / 2);
+      const edge = R - 1 + 1.65 * Math.sin(angle * 3 + 0.7) + 0.9 * Math.sin(angle * 5 - 1.1);
+      if (dist > edge) continue;
+      const key = OW.hex.key(q, r);
+      cells[key] = { key, q, r, owner: -1, oil: false, tower: false, army: null };
+      cellList.push(key);
+    }
+    const capitals = pickCapitals(rand, R, cells);
+    assignTerritories(rand, cells, cellList, capitals);
+    carveNeutrals(rand, cells, cellList, capitals);
+    const oils = placeOil(rand, cells, cellList, capitals);
+    return { R, cells, cellList, capitals, oils };
+  };
+})();

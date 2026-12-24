@@ -1,0 +1,12 @@
+{
+  "name": "Oil Wars — Hex Strategy",
+  "short_name": "Oil Wars 3",
+  "description": "Пошаговая стратегия на гексагональной карте: нефть, оборонительные башни, армии и 7 соперников с искусственным интеллектом.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020"
+}

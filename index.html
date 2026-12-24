@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Oil Wars 3 — Hex Strategy</title>
+  <meta name="description" content="Пошаговая стратегия на гексагональной карте: нефть, башни, армии и 7 соперников-ИИ." />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Oil Wars 3" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./style.css?v=1.0" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">🛢 <span>Oil&nbsp;Wars 3</span></div>
+      <span class="chip version-chip" aria-label="Версия игры">v1.0</span>
+      <div class="top-stats">
+        <span id="round-label" class="chip">Раунд 1</span>
+        <div id="map-economy" aria-live="polite"><b id="map-eco-gold">0 🪙</b><span id="map-eco-net">+0 🪙</span></div>
+      </div>
+      <button id="btn-new" class="top-new-game" title="Новая партия" aria-label="Новая партия"><span aria-hidden="true">⟳</span></button>
+    </header>
+    <main id="main">
+      <div id="map-wrap">
+        <canvas id="map"></canvas>
+        <nav id="deploy-toolbar" aria-label="Найм войск, выбор следующего юнита и строительство башен">
+          <button id="deploy-unit" class="deploy-btn unit-deploy" title="Нажмите для найма; повторные нажатия переключают тип войска">
+            <img id="deploy-unit-img" src="./peasant.png" alt="Крестьянин">
+            <span id="deploy-unit-cost">10 🪙</span>
+          </button>
+          <button id="btn-undo" class="deploy-btn toolbar-action undo-action" title="Отменить последнее действие" aria-label="Отменить действие" disabled>↶</button>
+          <button id="next-unit" class="deploy-btn toolbar-action next-unit" title="Выбрать следующую армию, которая ещё не ходила" aria-label="Следующий не походивший юнит"><span class="next-unit-icon" aria-hidden="true"><img src="./next-unit.png?v=1.0" alt=""></span></button>
+          <button id="btn-end-turn" class="deploy-btn toolbar-action end-turn-action" title="Завершить ход" aria-label="Завершить ход">»</button>
+          <button id="deploy-tower" class="deploy-btn tower-deploy" title="Нажмите для выбора строительства; повторное нажатие отменяет режим"><img src="./tower.svg" alt="Башня"><span id="deploy-tower-cost">15 🪙</span></button>
+        </nav>
+        <div id="toast"></div>
+      </div>
+
+      <aside id="sidebar">
+
+        <section class="panel">
+          <h2>🗺 Выбранная провинция</h2>
+          <div id="prov-body"><p class="muted">Кликните по любой провинции на карте — здесь появится подробная информация. Если выбрана ваша армия, клик по соседней клетке — это ход или атака.</p></div>
+          <div id="prov-hover"></div>
+          <div id="prov-actions" class="actions"></div>
+        </section>
+
+        <section class="panel">
+          <h2>🏰 Державы</h2>
+          <div id="players-list"></div>
+        </section>
+
+        <section class="panel">
+          <h2>🎯 Условия победы</h2>
+          <p class="muted small">Победа: уничтожьте все 7 держав <b>или</b> захватите <b>&gt;50% карты</b>. Поражение: потеря всех своих провинций. Нефтяная провинция даёт <b>10 🪙</b> за раунд, обычная — 1 🪙. Башня (15 🪙) защищает соседние ваши провинции (+2 к обороне, не складывается с войсками).</p>
+          <div id="goals-progress" class="goals"></div>
+        </section>
+
+        <section class="panel grow">
+          <h2>📜 Журнал</h2>
+          <div id="log-list" class="log"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div id="start-overlay" class="overlay">
+    <div class="card">
+      <div class="logo">🛢</div>
+      <h1>Oil Wars</h1>
+      <p class="sub">Hex Strategy · пошаговая стратегия</p>
+      <p class="version-start">Версия игры: <b>1.0</b></p>
+      <p class="desc">8 держав борются за гексагональную карту. Нефтяные провинции приносят <b>10 🪙</b> за раунд — в 10 раз больше обычных! Захватывайте нейтральные земли, стройте башни (15 🪙) и уничтожьте всех соперников или захватите больше половины карты.</p>
+      <div class="btn-col">
+        <button id="btn-new-game" class="btn primary big">▶ Новая партия</button>
+        <button id="btn-continue" class="btn big" disabled>💾 Продолжить партию</button>
+      </div>
+      <details class="rules">
+        <summary>📖 Как играть</summary>
+        <ul>
+          <li>Доход в начале раунда: 1 🪙 за обычную провинцию, <b>10 🪙</b> за нефтяную. Войска требуют содержания (сила = расход); если золота не хватает — воины дезертируют.</li>
+          <li>Кликните по своей провинции → наймите крестьянина (5 🪙) или улучшайте войска: Копейщик, Рыцарь, Паладин.</li>
+          <li>Выберите свою армию и кликните по соседней клетке: своя — перемещение/соединение (сумма сил ≤ 4), чужая или нейтральная — атака. Атака побеждает, только если сила атакующего <b>строго больше</b> полной обороны; армия сохраняет разницу сил. При равенстве или меньшей силе захват не происходит.</li>
+          <li>Оборона провинции = <b>максимум</b> из силы её армии и защиты башни (+2), если соседняя ваша провинция имеет башню. Башни не складываются с войсками. На башне нельзя ставить войска; при захвате провинции башня разрушается.</li>
+          <li>Башню можно строить на своей обычной провинции без армии за 15 🪙. На нефтяных провинциях строительство башен запрещено.</li>
+          <li>Каждая армия ходит один раз за раунд. Затем 7 ИИ-соперников делают свои ходы, и начинается новый раунд.</li>
+          <li>Партия автоматически сохраняется после каждого действия — можно закрыть браузер и продолжить позже.</li>
+        <li>По своей территории армия проходит до 3 клеток за ход; нейтральная или вражеская клетка может быть только конечной целью и только если сила атакующего строго больше обороны.</li><li>Содержание за раунд: крестьянин 2 🪙, копейщик 6 🪙, рыцарь 17 🪙, паладин 40 🪙.</li></ul>
+      </details>
+    </div>
+  </div>
+
+  <div id="over-overlay" class="overlay">
+    <div class="card">
+      <h1 id="over-title">🏆 ПОБЕДА!</h1>
+      <p id="over-text" class="desc"></p>
+      <p id="over-stats" class="stats"></p>
+      <div class="btn-col">
+        <button id="btn-again" class="btn primary big">▶ Играть снова</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./util.js?v=1.0"></script>
+  <script src="./mapgen.js?v=1.0"></script>
+  <script src="./engine.js?v=1.0"></script>
+  <script src="./ai.js?v=1.0"></script>
+  <script src="./render.js?v=1.0"></script>
+  <script src="./ui.js?v=1.0"></script>
+</body>
+</html>
