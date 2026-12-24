@@ -70,17 +70,29 @@
     const rows = state.players.slice().sort((a, b) => (a.id === 0 ? -1 : b.id === 0 ? 1 : (b.provinces || 0) - (a.provinces || 0)));
     els.playersList.innerHTML = rows.map((p) => {
       const prov = OW.countProvinces(state, p.id);
-      const cultureIncome = state.cellList.reduce((sum,k) => { const c=state.cells[k]; return sum + (c.owner===p.id ? OW.provinceIncome(c) : 0); },0);
+      let economicPower = 0, titularCulture = 0, culturalProvinces = 0;
+      for (const k of state.cellList) {
+        const c = state.cells[k];
+        if (c.owner !== p.id) continue;
+        economicPower += OW.provinceIncome(c); // gross income from ordinary + oil provinces
+        if (!c.oil) {
+          titularCulture += OW.cultureShare(c, p.id) * 100;
+          culturalProvinces++;
+        }
+      }
+      const culturePct = culturalProvinces ? Math.round(titularCulture / culturalProvinces) : null;
       const status = p.alive ? (p.isAI ? "🤖" : "🧑") : "💀 уничтожена";
       const cls = p.alive ? "" : "dead";
       return '<div class="prow ' + cls + '">' +
         '<span class="dot" style="background:' + p.color + '"></span>' +
         '<span class="pname">' + esc(p.name) + (p.id === 0 ? " (вы)" : "") + "</span>" +
         '<span class="pstat">' + p.gold + "🪙</span>" +
-        '<span class="pstat">+' + Math.round(cultureIncome) + "/ход</span>" +
-        '<span class="pstat">' + prov.total + "🗺" + (prov.oil ? " 🛢" + prov.oil : "") + "</span>" +
-        '<span class="pstat">⚔' + prov.armyPower + "</span>" +
-        '<span class="pstat">' + status + "</span></div>";
+        '<span class="pstat pstatus">' + status + "</span>" +
+        '<div class="pmetrics"><span>Мощь <b>+' + Math.round(economicPower) + '</b></span>' +
+        '<span>Пров. <b>' + prov.total + (prov.oil ? ' · 🛢' + prov.oil : '') + '</b></span>' +
+        '<span>Титульная культура <b>' + (culturePct == null ? '—' : culturePct + '%') + '</b></span>' +
+        '<span>Армия <b>⚔' + prov.armyPower + '</b></span></div>' +
+        '</div>';
     }).join("");
 
     // goals

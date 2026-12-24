@@ -174,7 +174,7 @@
           // Hostile/neutral cells are final destinations only, and only when
           // the moving army can defeat the complete province defense (A > D).
           // Never enqueue hostile cells: they cannot be used as route segments.
-          if (from.army.str > OW.defenseOf(state, nk)) out.push(nk);
+          if (from.army.str > OW.defenseOf(state, nk) || OW.isPaladinDuel(from.army.str, c, pid)) out.push(nk);
           distance.set(nk, nd); // seen, but deliberately not queued
         }
       }
@@ -304,12 +304,20 @@
     return Math.max(garrison, ownTower, support);
   };
 
-  /* Battle prediction: attacker wins iff A > D; survivors = A - D (>=1). */
+  /* A paladin duel is the one deliberate exception to ordinary strength math:
+     when a paladin attacks an enemy paladin, the attacker wins the duel. */
+  OW.isPaladinDuel = function (attackerStrength, target, attackerOwner) {
+    return attackerStrength === 4 && !!target && target.owner >= 0 &&
+      target.owner !== attackerOwner && !!target.army && target.army.str === 4;
+  };
+
+  /* Battle prediction: normally A > D; in a paladin duel the attacker wins. */
   OW.predict = function (state, fromKey, toKey) {
     const from = state.cells[fromKey], to = state.cells[toKey];
     const A = from && from.army ? from.army.str : 0;
     const D = to ? OW.defenseOf(state, toKey) : 0;
-    return { A, D, win: A > D, remain: A - D };
+    const paladinDuel = OW.isPaladinDuel(A, to, from && from.army ? from.army.owner : -1);
+    return { A, D, win: A > D || paladinDuel, remain: paladinDuel ? A : A - D, paladinDuel };
   };
 
   /* ---------------- new game ---------------- */
@@ -476,7 +484,8 @@
     }
     const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
     if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
-    if (strength <= OW.defenseOf(state, key)) return false;
+    const paladinDuel = OW.isPaladinDuel(strength, c, pid);
+    if (strength <= OW.defenseOf(state, key) && !paladinDuel) return false;
     return adjacentOwn.some(nk => OW.goldAt(state, pid, nk) >= OW.costToLevel(strength));
   };
   OW.actions.deployUnit = function (state, key, pid, strength) {
@@ -493,7 +502,8 @@
       const adjacentOwn = OW.neighbors(state, key).some(nk => state.cells[nk].owner === pid);
       if (!adjacentOwn) return { ok:false, msg:"Можно атаковать наймом только соседнюю с вашей территорию" };
       const defense = OW.defenseOf(state, key);
-      if (strength <= defense) return { ok:false, msg:"Силы недостаточно: сила юнита " + strength + ", оборона " + defense };
+      const paladinDuel = OW.isPaladinDuel(strength, c, pid);
+      if (strength <= defense && !paladinDuel) return { ok:false, msg:"Силы недостаточно: сила юнита " + strength + ", оборона " + defense };
     }
     const cost = OW.costToLevel(strength);
     // Enemy/neutral capture is funded by a connected friendly province next to it.
@@ -521,7 +531,7 @@
       // A unit deployed directly onto neutral/enemy land has already used
       // its action to capture that province this turn.
       c.army = { owner:pid, str:strength, moved:true };
-      OW.log(state, "battle", state.players[pid].name + ": нанятый «" + OW.UNITS[strength].name + "» захватил соседнюю провинцию у " + oldName + " (сила " + strength + ", −" + cost + " 🪙)" + (hadArmy ? " — защитники уничтожены" : "") + (hadTower ? " — башня разрушена" : ""));
+      OW.log(state, "battle", state.players[pid].name + ": нанятый «" + OW.UNITS[strength].name + "» захватил соседнюю провинцию у " + oldName + " (сила " + strength + ", −" + cost + " 🪙)" + (hadArmy ? (paladinDuel ? " — паладин защитника побеждён в дуэли" : " — защитники уничтожены") : "") + (hadTower ? " — башня разрушена" : ""));
       if (defOwner >= 0 && OW.countProvinces(state, defOwner).total === 0) {
         state.players[defOwner].alive = false;
         OW.log(state, "warn", oldName + " полностью уничтожена!");
@@ -590,11 +600,12 @@
       /* attack: neutral or enemy */
       const D = OW.defenseOf(state, toKey);
       const A = a.str;
+      const paladinDuel = OW.isPaladinDuel(A, to, pid);
       const defOwner = to.owner;
       const defP = defOwner >= 0 ? state.players[defOwner] : null;
       const who = defP ? defP.name : "нейтралов";
       const what = to.oil ? " нефтяную провинцию" : " провинцию";
-      if (A > D) {
+      if (A > D || paladinDuel) {
         a.moved = true;
         const hadTower = to.tower;
         const hadArmy = !!to.army;
@@ -604,8 +615,8 @@
         if (hadTower) to.tower = false;          // tower destroyed on capture
         to.army = remain > 0 ? { owner: pid, str: remain, moved: true } : null;
         from.army = null;
-        let msg = p.name + ": захватил" + what + " у " + who + " (сила " + A + (A === D ? " = оборона " : " > оборона ") + D + ")";
-        if (hadArmy) msg += " — защитники уничтожены";
+        let msg = p.name + ": захватил" + what + " у " + who + (paladinDuel ? " — паладин победил паладина как атакующий" : " (сила " + A + (A === D ? " = оборона " : " > оборона ") + D + ")");
+        if (hadArmy) msg += paladinDuel ? " — паладин защитника уничтожен" : " — защитники уничтожены";
         if (hadTower) msg += " — башня разрушена";
         msg += "; атакующая армия сохранила силу: " + remain;
         OW.log(state, "battle", msg);
