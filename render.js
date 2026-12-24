@@ -423,6 +423,20 @@
         ctx.strokeStyle="rgba(55,91,55,.24)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.3,sp.y+s*.18);ctx.lineTo(sp.x+s*.26,sp.y-s*.14);ctx.stroke();
       }
       ctx.restore();
+      if (!owner && !c.oil) {
+        // Neutral land uses a distinct pale stone treatment, separate from faction colors.
+        hexPath(ctx, sp.x, sp.y, s * .96);
+        ctx.fillStyle = "rgba(224, 214, 190, .82)"; ctx.fill();
+        ctx.save(); hexPath(ctx, sp.x, sp.y, s * .96); ctx.clip();
+        ctx.strokeStyle = "rgba(105, 91, 70, .34)"; ctx.lineWidth = Math.max(1, s * .018);
+        ctx.beginPath(); ctx.moveTo(sp.x-s*.34,sp.y-s*.18); ctx.lineTo(sp.x+s*.29,sp.y+s*.20);
+        ctx.moveTo(sp.x-s*.28,sp.y+s*.25); ctx.lineTo(sp.x+s*.31,sp.y-s*.22); ctx.stroke();
+        // Small cairn/stone mark makes neutral provinces recognizable even at low zoom.
+        ctx.fillStyle = "#8d877b"; ctx.strokeStyle = "#5e594f"; ctx.lineWidth = Math.max(1,s*.018);
+        ctx.beginPath(); ctx.ellipse(sp.x,sp.y+s*.10,s*.17,s*.075,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sp.x-s*.12,sp.y+s*.02); ctx.lineTo(sp.x-s*.04,sp.y-s*.09); ctx.lineTo(sp.x+s*.04,sp.y-s*.02); ctx.lineTo(sp.x+s*.12,sp.y+s*.02); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
       if (owner) { hexPath(ctx,sp.x,sp.y,s*.96);ctx.fillStyle=owner.color;ctx.globalAlpha=.55;ctx.fill();ctx.globalAlpha=1; }
       // Subtle cell grid, stronger only on the edge of the playable tile.
       hexPath(ctx, sp.x, sp.y, s * 0.96);

@@ -115,6 +115,8 @@
       // adjacency while the player is away, but must not recolor every empire.
       st.players.forEach((player, index) => {
         if (!player.color) player.color = OW.PLAYERS_DEF[index] ? OW.PLAYERS_DEF[index].color : "#667085";
+        // Repair legacy saves whose faction names no longer match their assigned colors.
+        player.name = OW.factionNameForColor(player.color, index);
       });
       return st;
     } catch (e) { return null; }
@@ -337,6 +339,8 @@
     }
     // Give every empire a unique, high-contrast color; favor separation between neighbors.
     assignPlayerColors(state);
+    // Keep faction labels synchronized with the final high-contrast color assignment.
+    state.players.forEach(player => { player.name = OW.factionNameForColor(player.color, player.id); });
     for (const cap of map.capitals) {
       const slot = ownerMap[cap.owner];
       const c = map.cells[cap.key];
