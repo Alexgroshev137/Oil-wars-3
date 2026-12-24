@@ -29,7 +29,7 @@ body {
 /* ---------- compact top bar ---------- */
 #topbar {
   display: flex; align-items: center; gap: 7px;
-  padding: 8px 7px 5px;
+  padding: 5px 7px 3px;
   background: linear-gradient(180deg, #141b33, #0e1428);
   border-bottom: 1px solid var(--line); flex: 0 0 auto; z-index: 5;
   flex-wrap: nowrap; min-height: 48px;
@@ -211,17 +211,17 @@ body {
 .deploy-btn.active { border: 2px solid var(--accent); background: rgba(58,45,18,.95); box-shadow: 0 0 0 2px rgba(251,191,36,.18); }
 .deploy-btn:disabled { opacity: .38; cursor: default; }
 .toolbar-action { font-family: Arial,sans-serif; }
-.undo-action { left: 4%; top: 8px; color: #fbbf24; }
-.next-unit { left: 50%; top: 8px; transform: translateX(-50%); color: #f8fafc; }
+.undo-action { left: 4%; top: 5px; color: #fbbf24; }
+.next-unit { left: 50%; top: 5px; transform: translateX(-50%); color: #f8fafc; }
 .next-unit-icon { display: grid; place-items: center; width: 36px; height: 36px; }
 .next-unit-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.end-turn-action { right: 4%; top: 8px; color: #86efac; font-size: 33px; }
+.end-turn-action { right: 4%; top: 5px; color: #86efac; font-size: 33px; }
 .unit-deploy { left: 12px; bottom: 12px; }
 .tower-deploy { right: 12px; bottom: 12px; }
 @media (max-width: 600px) {
   .deploy-btn { width: 46px; height: 46px; }
   .deploy-btn img { width: 35px; height: 35px; }
-  .undo-action, .end-turn-action, .next-unit { top: 8px; }
+  .undo-action, .end-turn-action, .next-unit { top: 5px; }
   .unit-deploy { left: 10px; bottom: 10px; }
   .tower-deploy { right: 10px; bottom: 10px; }
 }
