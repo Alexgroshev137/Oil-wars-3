@@ -461,7 +461,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=3.17", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.1", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 

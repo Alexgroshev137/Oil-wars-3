@@ -110,7 +110,12 @@
       if (!s) return null;
       const st = JSON.parse(s);
       if (!st || !st.cells || !st.players || !st.cellList) return null;
-      assignPlayerColors(st);
+      // Player colors are part of the saved identity of an empire. Never
+      // recompute them from current borders on resume: AI expansion can change
+      // adjacency while the player is away, but must not recolor every empire.
+      st.players.forEach((player, index) => {
+        if (!player.color) player.color = OW.PLAYERS_DEF[index] ? OW.PLAYERS_DEF[index].color : "#667085";
+      });
       return st;
     } catch (e) { return null; }
   };

@@ -26,7 +26,7 @@
     W: 0, H: 0, dpr: 1,
     view: { scale: 1, ox: 0, oy: 0, fitScale: 1 },
     pointers: new Map(), pinchDist: 0, dragStart: null, dragMoved: false,
-    bounds: null, sprites: {},
+    bounds: null, sprites: {}, deployCache: { state: null, mode: null, targets: [] },
   };
 
   function computeBounds(state) {
@@ -177,6 +177,10 @@
     ctx.save();
     const w=s*.23,h=s*.43, faction=ownerColor||"#d7dce2";
     ctx.fillStyle="rgba(10,18,24,.25)";ctx.beginPath();ctx.ellipse(x,y+s*.25,s*.28,s*.11,0,0,Math.PI*2);ctx.fill();
+    // Double the visible tower height while keeping its footprint anchored
+    // to the same province center. The shadow/base remain at their old size.
+    const baseY = y + s*.25;
+    ctx.translate(0, baseY); ctx.scale(1, 2); ctx.translate(0, -baseY);
     ctx.fillStyle="#b9c0c3";ctx.strokeStyle="#535d60";ctx.lineWidth=Math.max(1.2,s*.03);
     ctx.fillRect(x-w,y-h*.35,w*2,h*.95);ctx.strokeRect(x-w,y-h*.35,w*2,h*.95);
     ctx.fillStyle="#d9ddda";ctx.fillRect(x-w*1.12,y-h*.55,w*2.24,h*.22);ctx.strokeRect(x-w*1.12,y-h*.55,w*2.24,h*.22);
@@ -387,6 +391,7 @@
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, R.W, R.H);
     if (!state) return;
+    if (!state.deployMode) { R.deployCache.state = state; R.deployCache.mode = null; R.deployCache.targets = []; }
     const s = OW.C.BASE_HEX * R.view.scale;
     const sel = state.selected ? state.cells[state.selected] : null;
     const selArmy = sel && sel.owner === 0 && sel.army && !sel.army.moved ? sel.army : null;
@@ -463,10 +468,14 @@
 
     // Tower placement is restricted to owned, non-oil, empty provinces.
     if (state.deployMode === "tower" && state.phase === "player") {
-      for (const k of state.cellList) {
-        const c = state.cells[k];
-        if (c.owner !== 0 || c.oil || c.tower || c.army) continue;
-        const p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+      const cache = R.deployCache;
+      if (cache.state !== state || cache.mode !== "tower") {
+        cache.state = state; cache.mode = "tower"; cache.targets = state.cellList.filter(k => {
+          const c = state.cells[k]; return c.owner === 0 && !c.oil && !c.tower && !c.army;
+        });
+      }
+      for (const k of cache.targets) {
+        const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
         ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
         ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
       }
@@ -475,8 +484,12 @@
     // Recruitment placement highlights: owned provinces, plus adjacent hostile/neutral
     // cells that the selected unit can capture with its strength.
     if (state.deployMode && state.deployMode !== "tower" && state.phase === "player") {
-      for (const k of state.cellList) {
-        if (!OW.canDeployAt(state, k, 0, state.deployMode)) continue;
+      const cache = R.deployCache;
+      if (cache.state !== state || cache.mode !== state.deployMode) {
+        cache.state = state; cache.mode = state.deployMode;
+        cache.targets = state.cellList.filter(k => OW.canDeployAt(state, k, 0, state.deployMode));
+      }
+      for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
         ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
         ctx.strokeStyle = c.owner === 0 ? "#4ade80" : "#fbbf24";
