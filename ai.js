@@ -3,9 +3,54 @@
 (function () {
   const OW = globalThis.OW = globalThis.OW || {};
 
-  /* Best guaranteed-win attack: neutrals first, then valuable/weak enemies, oil prioritized. */
+  /* Find articulation provinces in an enemy empire. Capturing one can split
+     its connected territory and leave enemy armies in separate components. */
+  OW.aiTerritoryCutScores = function (state, enemyPid) {
+    const keys = state.cellList.filter(k => state.cells[k].owner === enemyPid);
+    const allowed = new Set(keys), disc = new Map(), low = new Map();
+    const parent = new Map(), subtreeSize = new Map(), subtreeArmy = new Map();
+    const scores = new Map();
+    let clock = 0;
+    function dfs(key) {
+      disc.set(key, ++clock); low.set(key, disc.get(key));
+      const cell = state.cells[key];
+      let size = 1, armyPower = cell.army && cell.army.owner === enemyPid ? cell.army.str : 0;
+      let separatedBranches = 0, separatedArmy = 0, separatedSize = 0;
+      let children = 0;
+      for (const nk of OW.neighbors(state, key)) {
+        if (!allowed.has(nk)) continue;
+        if (!disc.has(nk)) {
+          parent.set(nk, key); children++;
+          const child = dfs(nk);
+          size += child.size; armyPower += child.armyPower;
+          low.set(key, Math.min(low.get(key), low.get(nk)));
+          if (low.get(nk) >= disc.get(key)) {
+            separatedBranches++;
+            separatedArmy += child.armyPower;
+            separatedSize += child.size;
+          }
+        } else if (parent.get(key) !== nk) {
+          low.set(key, Math.min(low.get(key), disc.get(nk)));
+        }
+      }
+      subtreeSize.set(key, size); subtreeArmy.set(key, armyPower);
+      const isArticulation = parent.has(key) ? separatedBranches > 0 : children > 1;
+      if (isArticulation) {
+        const remainingArmy = Math.max(0, armyPower - (cell.army ? cell.army.str : 0) - separatedArmy);
+        const armySides = (separatedArmy > 0 ? 1 : 0) + (remainingArmy > 0 ? 1 : 0);
+        const smallIsolated = separatedSize <= Math.max(8, Math.floor(keys.length * .35));
+        scores.set(key, separatedBranches * 38 + armySides * 18 + separatedArmy * (smallIsolated ? 5 : 2) + remainingArmy * 2);
+      }
+      return { size, armyPower };
+    }
+    for (const key of keys) if (!disc.has(key)) dfs(key);
+    return scores;
+  };
+
+  /* Best guaranteed-win attack: oil, cultural liberation and strategic cuts. */
   OW.aiBestAttack = function (state, pid) {
     let best = null, bestScore = -1e9;
+    const cutScores = new Map();
     for (const k of state.cellList) {
       const c = state.cells[k];
       if (c.owner !== pid || !c.army || c.army.moved) continue;
@@ -13,12 +58,18 @@
       for (const nk of OW.moveRange(state, k, 3)) {
         const n = state.cells[nk];
         if (!n || n.owner === pid) continue;
-        const D = OW.defenseOf(state, nk);
-        if (A <= D) continue; // only strictly stronger armies can capture
+        const D = OW.defenseOf(state, nk, pid);
+        const culturalShare = n.oil ? 0 : OW.cultureShare(n, pid);
+        if (A <= D) continue; // only strictly stronger armies can capture, after cultural support rules
         let score = 0;
         if (n.oil) score += 120;                       // oil is the key strategic resource
         if (n.owner === -1) score += 55;                // expand into neutral land
         else score += 75 - D * 8;                      // hunt weak enemies
+        if (culturalShare >= 0.5) score += 55 + culturalShare * 25; // liberate culturally related land
+        if (n.owner >= 0) {
+          if (!cutScores.has(n.owner)) cutScores.set(n.owner, OW.aiTerritoryCutScores(state, n.owner));
+          score += cutScores.get(n.owner).get(nk) || 0; // sever enemy connections and strand armies
+        }
         score += (A - D) * 3;       // prefer efficient attacks over bare ties
         score += Math.random() * 6;
         if (score > bestScore) { bestScore = score; best = { from: k, to: nk }; }
@@ -30,13 +81,15 @@
   /* Reposition: move interior armies toward the frontier / toward oil, merge armies (sum <= 4). */
   OW.aiBestMove = function (state, pid) {
     // BFS distance fields over own cells
-    const dFront = {}, dOil = {};
+    const dFront = {}, dOil = {}, dCultureFront = {};
     let q = [];
     for (const k of state.cellList) {
       const c = state.cells[k];
       if (c.owner !== pid) continue;
       const border = OW.neighbors(state, k).some((nk) => state.cells[nk].owner !== pid);
       if (border) { dFront[k] = 0; q.push(k); }
+      const nearCulture = OW.neighbors(state, k).some((nk) => { const n = state.cells[nk]; return n.owner >= 0 && n.owner !== pid && !n.oil && OW.cultureShare(n, pid) >= 0.5; });
+      if (nearCulture) dCultureFront[k] = 0;
       const nearOil = OW.neighbors(state, k).some((nk) => { const n = state.cells[nk]; return n.oil && n.owner !== pid; });
       if (nearOil) { if (!(k in dOil)) { dOil[k] = 0; } }
     }
@@ -52,6 +105,7 @@
       }
     };
     bfs(dFront, dFront);
+    bfs(dCultureFront, dCultureFront);
     // oil sources: own cells adjacent to unowned/enemy oil
     const oilSrc = {};
     for (const k of state.cellList) {
@@ -68,6 +122,7 @@
       const A = c.army.str;
       const curF = k in dFront ? dFront[k] : 999;
       const curO = k in dOil ? dOil[k] : 999;
+      const curC = k in dCultureFront ? dCultureFront[k] : 999;
       for (const nk of OW.moveRange(state, k, 3)) {
         const n = state.cells[nk];
         if (n.owner !== pid || n.tower) continue;
@@ -79,6 +134,8 @@
         } else {
           const nf = nk in dFront ? dFront[nk] : 999;
           const no = nk in dOil ? dOil[nk] : 999;
+          const nc = nk in dCultureFront ? dCultureFront[nk] : 999;
+          if (nc < curC) score = 48 - nc * 2 - nf * 0.5 + Math.random() * 2; // prepare a cultural liberation corridor
           if (no < curO) score = 60 - no * 3 - nf * 0.5 + Math.random() * 2;       // advance toward oil
           else if (curO < 999 && no === curO && nf < curF) score = 15 - nf + Math.random(); // close in on front
         }

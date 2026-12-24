@@ -151,7 +151,7 @@
     }
     const c = state.cells[key];
     const owner = c.owner >= 0 ? state.players[c.owner] : null;
-    const def = OW.defenseOf(state, key);
+    const def = OW.defenseOf(state, key, 0);
     let content;
     if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', содержание 1 🪙/раунд)';
     else if (c.army) content = '⚔ <b>' + OW.UNITS[c.army.str].name + "</b> — сила " + c.army.str + (c.army.moved ? " (уже ходила)" : "");

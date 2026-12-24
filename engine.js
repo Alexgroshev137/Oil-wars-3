@@ -174,7 +174,7 @@
           // Hostile/neutral cells are final destinations only, and only when
           // the moving army can defeat the complete province defense (A > D).
           // Never enqueue hostile cells: they cannot be used as route segments.
-          if (from.army.str > OW.defenseOf(state, nk) || OW.isPaladinDuel(from.army.str, c, pid)) out.push(nk);
+          if (from.army.str > OW.defenseOf(state, nk, pid) || OW.isPaladinDuel(from.army.str, c, pid)) out.push(nk);
           distance.set(nk, nd); // seen, but deliberately not queued
         }
       }
@@ -285,19 +285,31 @@
     };
   };
 
-  /* Defense of a province: its own tower, garrison, and the strongest adjacent
-     friendly support. Tower and troops NEVER stack. A tower protects its own
-     province as well as neighboring friendly provinces. */
-  OW.defenseOf = function (state, key) {
+  /* A former/foreign culture can create a corridor for its people: when the
+     attacker owns at least half of the target province's culture, adjacent
+     support from the occupier is ignored. The garrison and tower on the target
+     itself always remain effective. */
+  OW.hasCulturalPenetration = function (state, key, attackerPid) {
+    const cell = state.cells[key];
+    return !!cell && cell.owner >= 0 && cell.owner !== attackerPid &&
+      !cell.oil && OW.cultureShare(cell, attackerPid) >= 0.5;
+  };
+
+  /* Defense of a province: its own tower/garrison and strongest adjacent
+     friendly support. Tower and troops NEVER stack. An alien-culture tower
+     protects only the province on which it stands, never neighboring cells. */
+  OW.defenseOf = function (state, key, attackerPid) {
     const c = state.cells[key];
     if (!c) return 0;
     const garrison = c.army ? c.army.str : 0;
     const ownTower = c.tower ? C().TOWER_DEFENSE : 0;
     let support = 0;
-    if (c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
+    const culturallyPenetrated = attackerPid != null && OW.hasCulturalPenetration(state, key, attackerPid);
+    if (!culturallyPenetrated && c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
       const nc = state.cells[nk];
       if (nc && nc.owner === c.owner) {
-        const strength = nc.tower ? C().TOWER_DEFENSE : (nc.army ? nc.army.str : 0);
+        const towerSupportsNeighbor = nc.tower && OW.cultureShare(nc, nc.owner) >= 0.5;
+        const strength = towerSupportsNeighbor ? C().TOWER_DEFENSE : (!nc.tower && nc.army ? nc.army.str : 0);
         support = Math.max(support, strength);
       }
     }
@@ -315,7 +327,7 @@
   OW.predict = function (state, fromKey, toKey) {
     const from = state.cells[fromKey], to = state.cells[toKey];
     const A = from && from.army ? from.army.str : 0;
-    const D = to ? OW.defenseOf(state, toKey) : 0;
+    const D = to ? OW.defenseOf(state, toKey, from && from.army ? from.army.owner : null) : 0;
     const paladinDuel = OW.isPaladinDuel(A, to, from && from.army ? from.army.owner : -1);
     return { A, D, win: A > D || paladinDuel, remain: paladinDuel ? A : A - D, paladinDuel };
   };
@@ -485,7 +497,7 @@
     const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
     if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
     const paladinDuel = OW.isPaladinDuel(strength, c, pid);
-    if (strength <= OW.defenseOf(state, key) && !paladinDuel) return false;
+    if (strength <= OW.defenseOf(state, key, pid) && !paladinDuel) return false;
     return adjacentOwn.some(nk => OW.goldAt(state, pid, nk) >= OW.costToLevel(strength));
   };
   OW.actions.deployUnit = function (state, key, pid, strength) {
@@ -501,7 +513,7 @@
     } else {
       const adjacentOwn = OW.neighbors(state, key).some(nk => state.cells[nk].owner === pid);
       if (!adjacentOwn) return { ok:false, msg:"Можно атаковать наймом только соседнюю с вашей территорию" };
-      const defense = OW.defenseOf(state, key);
+      const defense = OW.defenseOf(state, key, pid);
       const paladinDuel = OW.isPaladinDuel(strength, c, pid);
       if (strength <= defense && !paladinDuel) return { ok:false, msg:"Силы недостаточно: сила юнита " + strength + ", оборона " + defense };
     }
@@ -598,7 +610,7 @@
       }
     } else {
       /* attack: neutral or enemy */
-      const D = OW.defenseOf(state, toKey);
+      const D = OW.defenseOf(state, toKey, pid);
       const A = a.str;
       const paladinDuel = OW.isPaladinDuel(A, to, pid);
       const defOwner = to.owner;
