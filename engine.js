@@ -296,8 +296,10 @@
   };
 
   /* Defense of a province: its own tower/garrison and strongest adjacent
-     friendly support. Tower and troops NEVER stack. An alien-culture tower
-     protects only the province on which it stands, never neighboring cells. */
+     friendly support. Towers and armies support neighboring provinces of
+     their owner regardless of the culture on the support cell. Cultural
+     penetration is checked on the attacked province and bypasses all adjacent
+     support, while a garrison/tower on the target itself remains effective. */
   OW.defenseOf = function (state, key, attackerPid) {
     const c = state.cells[key];
     if (!c) return 0;
@@ -308,8 +310,7 @@
     if (!culturallyPenetrated && c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
       const nc = state.cells[nk];
       if (nc && nc.owner === c.owner) {
-        const towerSupportsNeighbor = nc.tower && OW.cultureShare(nc, nc.owner) >= 0.5;
-        const strength = towerSupportsNeighbor ? C().TOWER_DEFENSE : (!nc.tower && nc.army ? nc.army.str : 0);
+        const strength = nc.tower ? C().TOWER_DEFENSE : (nc.army ? nc.army.str : 0);
         support = Math.max(support, strength);
       }
     }
