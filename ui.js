@@ -100,8 +100,8 @@
     const mine = pc.total;
     const pct = ((mine / total) * 100).toFixed(1);
     els.goalsProgress.innerHTML =
-      'Ваши провинции: <b>' + mine + " / " + total + " (" + pct + "%)</b> — победа при &gt;50% карты<br>" +
-      'Соперники живы: <b>' + state.players.slice(1).filter((p) => p.alive).length + " / 7</b> — победа при уничтожении всех";
+      'Ваши провинции: <b>' + mine + " / " + total + " (" + pct + "%)</b> — победа при ≥75% карты<br>" +
+      'Соперники живы: <b>' + state.players.slice(1).filter((p) => p.alive).length + " / 23</b> — победа при уничтожении всех";
 
     renderProvince(state);
     renderHover(state);
@@ -114,6 +114,18 @@
     if (els.undo) els.undo.disabled = state.phase !== "player" || !state.undoHistory || state.undoHistory.length === 0;
 
     // game over overlay
+    if (state.phase === "over" && state.endReason === "domination-prompt" && !state.dominationPromptAsked) {
+      state.dominationPromptAsked = true;
+      OW.save(state);
+      const keepPlaying = window.confirm("Вы контролируете не менее 75% карты. Хотите продолжить играть?\n\nОК — продолжить завоевание. Отмена — завершить партию победой.");
+      if (keepPlaying) {
+        state.dominationContinued = true;
+        state.phase = "player"; state.winner = null; state.endReason = null;
+        markRecentGame(); OW.save(state); update(state); return;
+      }
+      state.endReason = "domination";
+      OW.save(state);
+    }
     if (state.phase === "over" && overShownFor !== state.seed + ":" + state.round) {
       overShownFor = state.seed + ":" + state.round;
       showOver(state);
@@ -228,7 +240,7 @@
     els.overTitle.className = win ? "win" : "lose";
     const pc = OW.countProvinces(state, 0);
     const reason = state.endReason === "domination"
-      ? "Вы контролируете больше половины карты."
+      ? "Вы контролируете не менее 75% карты. Вы победили."
       : state.endReason === "elimination"
         ? "Все соперники уничтожены."
         : "Вы потеряли все свои провинции.";
@@ -473,7 +485,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=1.1", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.6.0", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 

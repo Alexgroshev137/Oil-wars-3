@@ -339,14 +339,14 @@
     seed = seed >>> 0;
     const map = OW.genMap(seed);
     const players = OW.PLAYERS_DEF.map((d, i) => ({
-      id: i, name: d.name, color: d.color, isAI: d.isAI, alive: true,
+      id: i, name: d.name, color: d.color, isAI: d.isAI, alive: true, aiStyle: d.isAI ? ["aggressor","expansionist","oil-seeker","tactician"][i % 4] : null,
       gold: C().START_GOLD, lastEconomy: null,
     }));
     const state = {
       version: 1, seed, round: 1, phase: "player",
-      R: map.R, cells: map.cells, cellList: map.cellList,
+      R: map.R, cells: map.cells, cellList: map.cellList, obstacles: map.obstacles || [],
       players, selected: null, hover: null,
-      winner: null, endReason: null, log: [], undoHistory: [],
+      winner: null, endReason: null, dominationContinued: false, dominationPromptAsked: false, log: [], undoHistory: [],
     };
     // shuffle which empire gets which whole territory
     // (the first generated capital sits near the map center and is naturally weaker)
@@ -409,9 +409,10 @@
       OW.log(state, "ok", "Все соперники уничтожены. ПОБЕДА!");
       return;
     }
-    if (mine * 2 > total) {
-      state.phase = "over"; state.winner = 0; state.endReason = "domination";
-      OW.log(state, "ok", "Вы контролируете больше половины карты (" + mine + "/" + total + "). ПОБЕДА!");
+    if (mine / total >= C().DOMINATION && !state.dominationContinued) {
+      state.phase = "over"; state.winner = 0; state.endReason = "domination-prompt";
+      state.dominationPromptAsked = false;
+      OW.log(state, "ok", "Вы контролируете не менее 75% карты (" + mine + "/" + total + "). Можно завершить партию победой или продолжить завоевание.");
       return;
     }
   };

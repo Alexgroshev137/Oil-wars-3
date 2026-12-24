@@ -127,6 +127,50 @@
     return placed;
   }
 
+
+  // Carve a few connected lakes and mountain ridges out of the landmass.
+  // Every removal is accepted only while the remaining playable land stays connected.
+  function carveObstacles(rand, cells, cellList, capitals, R) {
+    const capKeys = new Set(capitals.map(c => c.key));
+    const obstacles = [];
+    function remainsConnected(removeKey) {
+      const remaining = cellList.filter(k => k !== removeKey && !!cells[k]);
+      if (!remaining.length) return false;
+      const seen = new Set([remaining[0]]), queue = [remaining[0]];
+      for (let h=0; h<queue.length; h++) {
+        const [q,r] = OW.hex.parseKey(queue[h]);
+        for (const n of OW.hex.neighbors(q,r)) {
+          if (n.key === removeKey || !cells[n.key] || seen.has(n.key)) continue;
+          seen.add(n.key); queue.push(n.key);
+        }
+      }
+      return seen.size === remaining.length;
+    }
+    function carve(type, clusterCount, maxSize) {
+      const available = cellList.filter(k => !capKeys.has(k) && !obstacles.some(o => o.key === k));
+      for (let cluster=0; cluster<clusterCount; cluster++) {
+        if (!available.length) break;
+        let frontier = [available[Math.floor(rand()*available.length)]], added = 0;
+        const target = 4 + Math.floor(rand() * (maxSize-3));
+        while (frontier.length && added < target) {
+          const idx = Math.floor(rand()*frontier.length), key = frontier.splice(idx,1)[0];
+          if (!cells[key] || capKeys.has(key) || obstacles.some(o=>o.key===key)) continue;
+          if (!remainsConnected(key)) continue;
+          const c = cells[key];
+          obstacles.push({key,q:c.q,r:c.r,type});
+          delete cells[key];
+          const [q,r] = OW.hex.parseKey(key);
+          for (const n of OW.hex.neighbors(q,r)) if (cells[n.key] && !capKeys.has(n.key) && !obstacles.some(o=>o.key===n.key) && !frontier.includes(n.key)) frontier.push(n.key);
+          added++;
+        }
+      }
+    }
+    // Several irregular lakes, plus two longer mountain chains forming passes and peninsulas.
+    carve("water", 3, 9);
+    carve("cliff", 2, 12);
+    return obstacles;
+  }
+
   OW.genMap = function (seed) {
     const rand = OW.mulberry32(seed);
     const R = OW.C.MAP_RADIUS;
@@ -144,7 +188,9 @@
     const capitals = pickCapitals(rand, R, cells);
     assignTerritories(rand, cells, cellList, capitals);
     carveNeutrals(rand, cells, cellList, capitals);
-    const oils = placeOil(rand, cells, cellList, capitals);
-    return { R, cells, cellList, capitals, oils };
+    const obstacles = carveObstacles(rand, cells, cellList, capitals, R);
+    const playable = cellList.filter(k => !!cells[k]);
+    const oils = placeOil(rand, cells, playable, capitals);
+    return { R, cells, cellList: playable, capitals, oils, obstacles };
   };
 })();

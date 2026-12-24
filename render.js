@@ -38,6 +38,7 @@
       minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
       minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
     }
+    for (const o of (state.obstacles || [])) { const p=OW.hex.pixel(o.q,o.r,s); minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y); }
     return { minX, maxX, minY, maxY };
   }
 
@@ -396,6 +397,25 @@
     const sel = state.selected ? state.cells[state.selected] : null;
     const selArmy = sel && sel.owner === 0 && sel.army && !sel.army.moved ? sel.army : null;
 
+    // Impassable geography: blue lakes and raised grey mountain chains.
+    for (const o of (state.obstacles || [])) {
+      const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+      hexPath(ctx,sp.x,sp.y,s*.96);
+      if (o.type === "water") {
+        ctx.fillStyle="#3d7894"; ctx.fill();
+        ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96); ctx.clip();
+        ctx.strokeStyle="rgba(190,225,230,.48)"; ctx.lineWidth=Math.max(1,s*.035);
+        for(let j=-1;j<=1;j++){ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+j*s*.16);ctx.quadraticCurveTo(sp.x,sp.y+(j-.18)*s*.16,sp.x+s*.42,sp.y+j*s*.16);ctx.stroke();}
+        ctx.restore();
+      } else {
+        ctx.fillStyle="#686d70"; ctx.fill();
+        ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96);ctx.clip();
+        ctx.fillStyle="#858b8c";ctx.beginPath();ctx.moveTo(sp.x-s*.48,sp.y+s*.27);ctx.lineTo(sp.x-s*.12,sp.y-s*.39);ctx.lineTo(sp.x+s*.08,sp.y-s*.02);ctx.lineTo(sp.x+s*.28,sp.y-s*.3);ctx.lineTo(sp.x+s*.5,sp.y+s*.28);ctx.closePath();ctx.fill();
+        ctx.fillStyle="#d7d9d3";ctx.beginPath();ctx.moveTo(sp.x-s*.12,sp.y-s*.39);ctx.lineTo(sp.x-s*.02,sp.y-s*.2);ctx.lineTo(sp.x-s*.16,sp.y-s*.17);ctx.closePath();ctx.fill();
+        ctx.restore();
+      }
+      hexPath(ctx,sp.x,sp.y,s*.96);ctx.strokeStyle="rgba(25,38,43,.42)";ctx.lineWidth=Math.max(1,s*.025);ctx.stroke();
+    }
     for (const k of state.cellList) {
       const c = state.cells[k];
       const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);

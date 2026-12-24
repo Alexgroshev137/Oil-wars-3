@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Oil Wars 3 — Hex Strategy</title>
-  <meta name="description" content="Пошаговая стратегия на гексагональной карте: нефть, башни, армии и 7 соперников-ИИ." />
+  <meta name="description" content="Пошаговая стратегия на гексагональной карте: нефть, башни, армии и 23 соперника-ИИ." />
   <meta name="theme-color" content="#141b33" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,13 +13,13 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.5.1" />
+  <link rel="stylesheet" href="./style.css?v=1.6.0" />
 </head>
 <body>
   <div id="app">
     <header id="topbar">
       <div class="brand">🛢 <span>Oil&nbsp;Wars 3</span></div>
-      <span class="chip version-chip" aria-label="Версия игры">v1.5.1</span>
+      <span class="chip version-chip" aria-label="Версия игры">v1.6.0</span>
       <div class="top-stats">
         <span id="round-label" class="chip">Раунд 1</span>
         <div id="map-economy" aria-live="polite"><b id="map-eco-gold">0 🪙</b><span id="map-eco-net">+0 🪙</span></div>
@@ -35,7 +35,7 @@
             <span id="deploy-unit-cost">10 🪙</span>
           </button>
           <button id="btn-undo" class="deploy-btn toolbar-action undo-action" title="Отменить последнее действие" aria-label="Отменить действие" disabled>↶</button>
-          <button id="next-unit" class="deploy-btn toolbar-action next-unit" title="Выбрать следующую армию, которая ещё не ходила" aria-label="Следующий не походивший юнит"><span class="next-unit-icon" aria-hidden="true"><img src="./next-unit.png?v=1.5.1" alt=""></span></button>
+          <button id="next-unit" class="deploy-btn toolbar-action next-unit" title="Выбрать следующую армию, которая ещё не ходила" aria-label="Следующий не походивший юнит"><span class="next-unit-icon" aria-hidden="true"><img src="./next-unit.png?v=1.6.0" alt=""></span></button>
           <button id="btn-end-turn" class="deploy-btn toolbar-action end-turn-action" title="Завершить ход" aria-label="Завершить ход"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 5 L16 16 L5 27 M16 5 L27 16 L16 27" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <button id="deploy-tower" class="deploy-btn tower-deploy" title="Нажмите для выбора строительства; повторное нажатие отменяет режим"><img src="./tower.svg" alt="Башня"><span id="deploy-tower-cost">15 🪙</span></button>
         </nav>
@@ -59,7 +59,7 @@
 
         <section class="panel">
           <h2>🎯 Условия победы</h2>
-          <p class="muted small">Победа: уничтожьте все 7 держав <b>или</b> захватите <b>&gt;50% карты</b>. Поражение: потеря всех своих провинций. Нефтяная провинция даёт <b>10 🪙</b> за раунд, обычная — 1 🪙. Башня (15 🪙) защищает соседние ваши провинции (+2 к обороне, не складывается с войсками).</p>
+          <p class="muted small">Победа: уничтожьте все державы <b>или</b> захватите <b>75% карты</b>. Поражение: потеря всех своих провинций. Нефтяная провинция даёт <b>10 🪙</b> за раунд, обычная — 1 🪙. Башня (15 🪙) защищает соседние ваши провинции (+2 к обороне, не складывается с войсками).</p>
           <div id="goals-progress" class="goals"></div>
         </section>
 
@@ -76,8 +76,8 @@
       <div class="logo">🛢</div>
       <h1>Oil Wars</h1>
       <p class="sub">Hex Strategy · пошаговая стратегия</p>
-      <p class="version-start">Версия игры: <b>1.5.1</b></p>
-      <p class="desc">8 держав борются за гексагональную карту. Нефтяные провинции приносят <b>10 🪙</b> за раунд — в 10 раз больше обычных! Захватывайте нейтральные земли, стройте башни (15 🪙) и уничтожьте всех соперников или захватите больше половины карты.</p>
+      <p class="version-start">Версия игры: <b>1.6.0</b></p>
+      <p class="desc">24 державы борются за гексагональную карту. Нефтяные провинции приносят <b>10 🪙</b> за раунд — в 10 раз больше обычных! Захватывайте нейтральные земли, стройте башни (15 🪙) и уничтожьте всех соперников или захватите 75% карты.</p>
       <div class="btn-col">
         <button id="btn-new-game" class="btn primary big">▶ Новая партия</button>
         <button id="btn-continue" class="btn big" disabled>💾 Продолжить партию</button>
@@ -108,11 +108,11 @@
     </div>
   </div>
 
-  <script src="./util.js?v=1.5.1"></script>
-  <script src="./mapgen.js?v=1.5.1"></script>
-  <script src="./engine.js?v=1.5.1"></script>
-  <script src="./ai.js?v=1.5.1"></script>
-  <script src="./render.js?v=1.5.1"></script>
-  <script src="./ui.js?v=1.5.1"></script>
+  <script src="./util.js?v=1.6.0"></script>
+  <script src="./mapgen.js?v=1.6.0"></script>
+  <script src="./engine.js?v=1.6.0"></script>
+  <script src="./ai.js?v=1.6.0"></script>
+  <script src="./render.js?v=1.6.0"></script>
+  <script src="./ui.js?v=1.6.0"></script>
 </body>
 </html>

@@ -69,8 +69,20 @@
         if (n.owner >= 0) {
           if (!cutScores.has(n.owner)) cutScores.set(n.owner, OW.aiTerritoryCutScores(state, n.owner));
           score += cutScores.get(n.owner).get(nk) || 0; // sever enemy connections and strand armies
+          const enemy = state.players[n.owner];
+          const enemyProv = enemy.provinces || state.cellList.filter(k=>state.cells[k].owner===n.owner).length;
+          const myProv = state.players[pid].provinces || 1;
+          // Press the strongest rival, but finish off a weakened neighbour when possible.
+          score += Math.min(24, enemyProv / Math.max(1,myProv) * 12);
+          if (enemyProv <= 8) score += 24;
+          if (enemy.gold > state.players[pid].gold * 1.5) score += 8;
         }
-        score += (A - D) * 3;       // prefer efficient attacks over bare ties
+        const style = state.players[pid].aiStyle || "tactician";
+        if (style === "aggressor" && n.owner >= 0) score += 24;
+        if (style === "expansionist" && n.owner === -1) score += 20;
+        if (style === "oil-seeker" && n.oil) score += 35;
+        if (style === "tactician" && n.owner >= 0 && (D === 0 || A-D >= 2)) score += 14;
+        score += (A - D) * 4;       // prefer efficient attacks over bare ties
         score += Math.random() * 6;
         if (score > bestScore) { bestScore = score; best = { from: k, to: nk }; }
       }
@@ -156,7 +168,7 @@
 
     // towers: border provinces, oil first, keep a gold reserve
     const towerCount = cells.filter((c) => c.tower).length;
-    if (towerCount < 3) {
+    if (towerCount < 5) {
       const cands = cells
         .filter((c) => !c.tower && !c.army && isBorder(c))
         .sort((a, b) => (b.oil ? 1 : 0) - (a.oil ? 1 : 0));
@@ -190,7 +202,7 @@
     const p = state.players[pid];
     if (!p || !p.alive) return;
     let guard = 0;
-    while (guard++ < 10 && state.phase !== "over") {   // limited aggression per turn
+    while (guard++ < 24 && state.phase !== "over") {   // limited aggression per turn
       const atk = OW.aiBestAttack(state, pid);
       if (!atk) break;
       OW.actions.move(state, atk.from, atk.to);
