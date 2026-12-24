@@ -32,7 +32,7 @@ body {
   padding: 5px 7px 3px;
   background: linear-gradient(180deg, #141b33, #0e1428);
   border-bottom: 1px solid var(--line); flex: 0 0 auto; z-index: 5;
-  margin-top: 8px; /* Move the complete HUD panel lower, without shrinking its contents. */
+  margin-top: 14px; /* Move the complete HUD panel a little lower; keep toolbar controls anchored to map top. */
   flex-wrap: nowrap; min-height: 48px;
 }
 .brand { font-weight: 800; font-size: 16px; letter-spacing: .2px; white-space: nowrap; }
