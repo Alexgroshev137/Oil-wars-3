@@ -88,7 +88,7 @@
       return '<div class="prow ' + cls + '" data-player-id="' + p.id + '" role="button" tabindex="0" aria-label="Переместить карту к державе ' + esc(p.name) + '">' +
         '<span class="dot" style="background:' + p.color + '"></span>' +
         '<span class="pname">' + esc(p.name) + (p.id === 0 ? " (вы)" : "") + "</span>" +
-        '<span class="pstat">' + p.gold + "🪙</span>" +
+        '<span class="pstat">' + Math.floor(p.gold + 1e-7) + "🪙</span>" +
         '<span class="pstat pstatus">' + status + "</span>" +
         '<div class="pmetrics"><span>Мощь <b>+' + Math.round(economicPower) + '</b></span>' +
         '<span>Пров. <b>' + prov.total + (prov.oil ? ' · 🛢' + prov.oil : '') + '</b></span>' +
@@ -163,13 +163,13 @@
     const balance = component ? component.delta : 0;
     // Show only whole coins and never overstate what the treasury can actually spend.
     goldEl.textContent = Math.floor(OW.goldAt(state, 0, key) + 1e-7) + " 🪙";
-    // Forecast delta is the exact next-turn treasury change; retain cents only
-    // when an isolated treasury is exhausted by upkeep.
-    const shownBalance = Math.abs(balance - Math.round(balance)) < 1e-8
-      ? String(Math.round(balance))
-      : balance.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
-    netEl.textContent = (balance >= 0 ? "+" : "") + shownBalance;
-    netEl.className = balance >= 0 ? "pos" : "neg";
+    // Show whole coins and reconcile the displayed change with the next
+    // displayed treasury balance exactly.
+    const shownNow = Math.floor((component ? component.currentGold : OW.goldAt(state, 0, key)) + 1e-7);
+    const shownNext = Math.floor((component ? component.resultingGold : OW.goldAt(state, 0, key)) + 1e-7);
+    const shownDelta = shownNext - shownNow;
+    netEl.textContent = (shownDelta >= 0 ? "+" : "") + shownDelta;
+    netEl.className = shownDelta >= 0 ? "pos" : "neg";
   }
 
   function renderProvince(state) {
@@ -184,7 +184,7 @@
     const owner = c.owner >= 0 ? state.players[c.owner] : null;
     const def = OW.defenseOf(state, key, 0);
     let content;
-    if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP).toFixed(2) + ' 🪙)';
+    if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP) + ' 🪙)';
     else if (c.army) content = '⚔ <b>' + OW.UNITS[c.army.str].name + "</b> — сила " + c.army.str + (c.army.moved ? " (уже ходила)" : "");
     else content = "Пусто";
     body.innerHTML =
@@ -192,9 +192,9 @@
       '<div class="prow2"><span>Владелец</span><b>' + (owner ? '<span class="dot" style="background:' + owner.color + '"></span>' + esc(owner.name) : "Нейтральная территория") + "</b></div>" +
       '<div class="prow2"><span>Тип</span><b>' + (c.oil ? "🛢 Нефтяная провинция — доход " + OW.C.OIL_INCOME + " 🪙/раунд" : "Обычная провинция — доход " + OW.C.NORMAL_INCOME + " 🪙/раунд") + "</b></div>" +
       '<div class="prow2"><span>Содержимое</span><b>' + content + "</b></div>" +
-      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '<div class="prow2"><span>Доход владельца с провинции</span><b>' + OW.provinceIncome(c).toFixed(2).replace('.', ',') + ' 🪙/ход</b></div></div>') +
+      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '<div class="prow2"><span>Доход владельца с провинции</span><b>' + Math.round(OW.provinceIncome(c)) + ' 🪙/ход</b></div></div>') +
       '<div class="prow2"><span>Оборона</span><b>' + def + "</b></div>" +
-      (owner && owner.id === 0 ? '<div class="prow2"><span>Казна этой связной территории</span><b>' + OW.goldAt(state, 0, key).toFixed(1) + ' 🪙</b></div>' : '');
+      (owner && owner.id === 0 ? '<div class="prow2"><span>Казна этой связной территории</span><b>' + Math.floor(OW.goldAt(state, 0, key) + 1e-7) + ' 🪙</b></div>' : '');
 
     if (owner && owner.id === 0 && state.phase === "player") {
       let hintHtml = "";
@@ -265,7 +265,7 @@
         : "Вы потеряли все свои провинции.";
     els.overText.textContent = reason;
     els.overStats.innerHTML =
-      "Раундов: <b>" + state.round + "</b> · Ваши провинции: <b>" + pc.total + "</b> (нефтяных: <b>" + pc.oil + "</b>) · Золото: <b>" + state.players[0].gold + "</b>";
+      "Раундов: <b>" + state.round + "</b> · Ваши провинции: <b>" + pc.total + "</b> (нефтяных: <b>" + pc.oil + "</b>) · Золото: <b>" + Math.floor(state.players[0].gold + 1e-7) + "</b>";
     els.overOverlay.classList.add("show");
   }
 
@@ -367,14 +367,28 @@
 
     const unitFiles = {1:"peasant.png",2:"spearman.png",3:"knight.png",4:"paladin.png"};
     const unitNames = {1:"Крестьянин",2:"Копейщик",3:"Рыцарь",4:"Паладин"};
-    const unitCosts = {1:10,2:20,3:30,4:40};
+    function pricingKey() {
+      const state = OW.state;
+      if (!state) return null;
+      const selected = state.selected && state.cells[state.selected];
+      if (selected && selected.owner === 0) return state.selected;
+      if (selected) {
+        const adjacent = OW.neighbors(state, state.selected).find(k => state.cells[k].owner === 0);
+        if (adjacent) return adjacent;
+      }
+      return state.cellList.find(k => state.cells[k].owner === 0) || null;
+    }
     function refreshDeployControl() {
       els.deployUnitImg.src = "./" + unitFiles[deployStrength];
       els.deployUnitImg.alt = unitNames[deployStrength];
-      els.deployUnitName.textContent = unitCosts[deployStrength] + " 🪙";
+      const state = OW.state, key = pricingKey();
+      const unitBase = OW.costToLevel(deployStrength);
+      const unitCost = state && key ? OW.militaryCostAt(state, 0, key, unitBase) : unitBase;
+      const towerCost = state && key ? OW.militaryCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
+      els.deployUnitName.textContent = unitCost + " 🪙";
       els.deployUnit.classList.toggle("active", deployMode !== null && deployMode !== "tower");
       els.deployTower.classList.toggle("active", deployMode === "tower");
-      if (els.deployTowerCost) els.deployTowerCost.textContent = OW.C.TOWER_COST + " 🪙";
+      if (els.deployTowerCost) els.deployTowerCost.textContent = towerCost + " 🪙";
     }
     els.nextUnit.addEventListener("click", () => {
       const s = OW.state;
@@ -469,6 +483,7 @@
           return;
         }
         s.selected = key;
+        refreshDeployControl();
         update(s);
       },
       onCellHover(key) {
@@ -530,7 +545,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=1.6.5", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.6.9", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 

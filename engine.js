@@ -55,6 +55,13 @@
     if (sum > 0) for (const id of Object.keys(culture)) culture[id] *= 100 / sum;
   };
 
+  OW.projectedCultureShare = function (cell) {
+    if (!cell || cell.oil) return 1;
+    const projected = { ...cell, culture: { ...(OW.ensureCulture(cell) || {}) } };
+    OW.assimilateCell(projected);
+    return OW.cultureShare(projected, cell.owner);
+  };
+
   /* ---------------- storage (LocalStorage in browser, in-memory in Node) ---------------- */
   const SAVE_KEY = "oilwars.save.v2";
   OW.SAVE_KEY = SAVE_KEY;
@@ -253,7 +260,7 @@
       }
       for (const comp of components) {
         const balance = componentBalances.get(comp.anchor);
-        newFunds[pid + ':' + comp.anchor] = Math.max(0, Math.round((Number.isFinite(balance) ? balance : 0) * 100) / 100);
+        newFunds[pid + ':' + comp.anchor] = Math.max(0, Math.round((Number.isFinite(balance) ? balance : 0) * 1e8) / 1e8);
       }
       player.gold = components.reduce((sum,c) => sum + newFunds[pid + ':' + c.anchor], 0);
     }
@@ -281,7 +288,7 @@
     return 1 + (1 - titular);
   };
   OW.militaryCostAt = function(state, pid, key, baseCost) {
-    return baseCost * OW.cultureCostMultiplier(state, pid, key);
+    return Math.ceil(baseCost * OW.cultureCostMultiplier(state, pid, key) - 1e-9);
   };
   OW.canAffordAt = function(state, pid, key, cost) {
     // Small epsilon handles binary floating-point residue at exact prices
@@ -688,8 +695,8 @@
 
   /* ---------------- round / turn processing ---------------- */
   // One shared forecast is used both by the HUD and by actual turn settlement.
-  // Income is rounded separately for each connected treasury, exactly as credited.
-  OW.economyForecast = function (state, pid) {
+  // Forecast projects the next assimilation step; settlement uses that same state without a second projection.
+  OW.economyForecast = function (state, pid, projectAssimilation = true) {
     OW.syncEconomies(state);
     const components = {};
     for (const k of state.cellList) if (state.cells[k].owner === pid) {
@@ -697,7 +704,7 @@
       (components[id] ||= { id, anchor, keys: [], income: 0, upkeep: 0, normal: 0, oil: 0, titularShare: 0 }).keys.push(k);
       const c = state.cells[k];
       if (c.oil) { components[id].income += C().OIL_INCOME; components[id].oil++; }
-      else { components[id].income += OW.provinceIncome(c); components[id].normal++; components[id].titularShare += OW.cultureShare(c, pid); }
+      else { const share = projectAssimilation ? OW.projectedCultureShare(c) : OW.cultureShare(c, pid); components[id].income += C().NORMAL_INCOME * share; components[id].normal++; components[id].titularShare += share; }
     }
     for (const e of Object.values(components)) {
       e.cultureMultiplier = 1 + (e.normal ? 1 - e.titularShare / e.normal : 1);
@@ -708,13 +715,13 @@
     }
     const rows = Object.values(components).map(e => {
       const currentGold = Number(state.economies[e.id]) || 0;
-      const creditedIncome = Math.round(e.income);
+      const creditedIncome = e.income;
       const beforeUpkeep = currentGold + creditedIncome;
       const towerCost = e.keys.reduce((n,k) => n + (state.cells[k].tower ? C().TOWER_UPKEEP : 0), 0) * e.cultureMultiplier;
       const armyCost = e.upkeep - towerCost;
       const canMaintainArmy = beforeUpkeep + 1e-9 >= towerCost + armyCost;
       const paidTowers = Math.min(beforeUpkeep, towerCost);
-      const resultingGold = canMaintainArmy ? Math.max(0, beforeUpkeep - towerCost - armyCost) : Math.max(0, beforeUpkeep - towerCost);
+      const resultingGold = Math.round((canMaintainArmy ? Math.max(0, beforeUpkeep - towerCost - armyCost) : Math.max(0, beforeUpkeep - towerCost)) * 1e8) / 1e8;
       return { ...e, currentGold, creditedIncome, towerCost, armyCost, paidTowers, canMaintainArmy, resultingGold, delta: resultingGold - currentGold, deficit: Math.max(0, e.upkeep - beforeUpkeep) };
     });
     return {
@@ -726,7 +733,7 @@
   };
 
   OW.applyRoundEconomy = function (state, pid) {
-    const p = state.players[pid], forecast = OW.economyForecast(state, pid);
+    const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
     for (const e of forecast.components) {
       // The army is an all-or-nothing recurring expense. Towers are permanent:
       // their upkeep is paid first when possible, but unpaid towers remain.
