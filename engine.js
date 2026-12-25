@@ -284,7 +284,9 @@
       total++;
       share += OW.cultureShare(c, pid);
     }
-    const titular = total ? share / total : 0;
+    // Oil-only components have no cultural population to penalize: upkeep is base-rate.
+    if (!total) return 1;
+    const titular = share / total;
     return 1 + (1 - titular);
   };
   OW.militaryCostAt = function(state, pid, key, baseCost) {
@@ -550,6 +552,7 @@
     if (!Number.isInteger(strength) || strength < 1 || strength > C().MAX_ARMY) return { ok:false, msg:"Неизвестный тип войска" };
     if (c.tower) return { ok:false, msg:"На провинции с башней нельзя размещать войска" };
     const own = c.owner === pid;
+    let territoryChanged = false;
     if (own) {
       const total = strength + (c.army ? c.army.str : 0);
       if (total > C().MAX_ARMY) return { ok:false, msg:"Суммарная сила превысит 4" };
@@ -582,6 +585,7 @@
       const hadArmy = !!c.army, hadTower = !!c.tower;
       const oldName = defOwner >= 0 ? state.players[defOwner].name : "нейтралов";
       c.owner = pid;
+      territoryChanged = true;
       if (defOwner < 0 && !c.oil) c.culture = { [pid]: 100 };
       c.tower = false;
       // A unit deployed directly onto neutral/enemy land has already used
@@ -594,6 +598,7 @@
       }
     }
     OW.syncEconomies(state);
+    if (territoryChanged) OW.checkComponentArmySustainability(state);
     afterAction(state);
     return { ok:true };
   };
@@ -638,6 +643,7 @@
     recordUndo(state);
     // The action is spent only after the army actually changes position.
     // A failed attack leaves the army in place and keeps its move available.
+    let territoryChanged = false;
     if (to.owner === pid) {
       /* friendly province: move or merge */
       if (to.army) {
@@ -668,6 +674,7 @@
         const hadArmy = !!to.army;
         const remain = A;
         to.owner = pid;
+        territoryChanged = true;
         if (defOwner < 0 && !to.oil) to.culture = { [pid]: 100 };
         if (hadTower) to.tower = false;          // tower destroyed on capture
         to.army = remain > 0 ? { owner: pid, str: remain, moved: true } : null;
@@ -689,6 +696,7 @@
       }
     }
     OW.syncEconomies(state);
+    if (territoryChanged) OW.checkComponentArmySustainability(state);
     afterAction(state);
     return { ok: true };
   };
@@ -707,7 +715,8 @@
       else { const share = projectAssimilation ? OW.projectedCultureShare(c) : OW.cultureShare(c, pid); components[id].income += C().NORMAL_INCOME * share; components[id].normal++; components[id].titularShare += share; }
     }
     for (const e of Object.values(components)) {
-      e.cultureMultiplier = 1 + (e.normal ? 1 - e.titularShare / e.normal : 1);
+      // Oil-only components have no titular-culture denominator and use x1 upkeep.
+      e.cultureMultiplier = e.normal ? 1 + (1 - e.titularShare / e.normal) : 1;
       for (const k of e.keys) {
         const c = state.cells[k];
         e.upkeep += ((c.army ? OW.UNITS[c.army.str].upkeep : 0) + (c.tower ? C().TOWER_UPKEEP : 0)) * e.cultureMultiplier;
@@ -722,7 +731,9 @@
       const canMaintainArmy = beforeUpkeep + 1e-9 >= towerCost + armyCost;
       const paidTowers = Math.min(beforeUpkeep, towerCost);
       const resultingGold = Math.round((canMaintainArmy ? Math.max(0, beforeUpkeep - towerCost - armyCost) : Math.max(0, beforeUpkeep - towerCost)) * 1e8) / 1e8;
-      return { ...e, currentGold, creditedIncome, towerCost, armyCost, paidTowers, canMaintainArmy, resultingGold, delta: resultingGold - currentGold, deficit: Math.max(0, e.upkeep - beforeUpkeep) };
+      // operatingDelta describes the economy before emergency army dissolution.
+      // resultingGold describes the actual treasury left after unaffordable armies are removed.
+      return { ...e, currentGold, creditedIncome, towerCost, armyCost, paidTowers, canMaintainArmy, resultingGold, delta: resultingGold - currentGold, operatingDelta: creditedIncome - e.upkeep, deficit: Math.max(0, e.upkeep - beforeUpkeep) };
     });
     return {
       components: rows,
@@ -730,6 +741,26 @@
       upkeep: rows.reduce((n,e) => n + e.upkeep, 0),
       delta: rows.reduce((n,e) => n + e.delta, 0)
     };
+  };
+
+  // After a conquest changes connectivity, immediately test every new component
+  // against its next scheduled income and upkeep. Do not credit income here: the
+  // regular round settlement will credit it exactly once.
+  OW.checkComponentArmySustainability = function (state) {
+    OW.syncEconomies(state);
+    for (const p of state.players) {
+      if (!p.alive) continue;
+      const forecast = OW.economyForecast(state, p.id, true);
+      for (const e of forecast.components) {
+        if (e.canMaintainArmy) continue;
+        let lost = 0;
+        for (const k of e.keys) {
+          const cell = state.cells[k];
+          if (cell.army) { lost += cell.army.str; cell.army = null; }
+        }
+        if (lost) OW.log(state, "warn", p.name + ": изолированная территория не может содержать армию — войска уничтожены немедленно. Башни сохранены.");
+      }
+    }
   };
 
   OW.applyRoundEconomy = function (state, pid) {

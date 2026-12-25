@@ -166,9 +166,9 @@
     goldEl.textContent = Math.floor(OW.goldAt(state, 0, key) + 1e-7) + " 🪙";
     // Show whole coins and reconcile the displayed change with the next
     // displayed treasury balance exactly.
-    const shownNow = Math.floor((component ? component.currentGold : OW.goldAt(state, 0, key)) + 1e-7);
-    const shownNext = Math.floor((component ? component.resultingGold : OW.goldAt(state, 0, key)) + 1e-7);
-    const shownDelta = shownNext - shownNow;
+    // Show the real operating result (income minus upkeep), even when an
+    // unaffordable army will be dissolved before the next turn begins.
+    const shownDelta = Math.floor((component ? component.operatingDelta : 0) + 1e-7);
     netEl.textContent = (shownDelta >= 0 ? "+" : "") + shownDelta;
     netEl.className = shownDelta >= 0 ? "pos" : "neg";
   }
@@ -546,7 +546,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=1.6.9", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.6.11", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 
