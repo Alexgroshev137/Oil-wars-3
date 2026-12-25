@@ -184,7 +184,7 @@
     const owner = c.owner >= 0 ? state.players[c.owner] : null;
     const def = OW.defenseOf(state, key, 0);
     let content;
-    if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', содержание 1 🪙/раунд)';
+    if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP).toFixed(2) + ' 🪙)';
     else if (c.army) content = '⚔ <b>' + OW.UNITS[c.army.str].name + "</b> — сила " + c.army.str + (c.army.moved ? " (уже ходила)" : "");
     else content = "Пусто";
     body.innerHTML =
@@ -198,7 +198,7 @@
 
     if (owner && owner.id === 0 && state.phase === "player") {
       let hintHtml = "";
-      if (c.tower) hintHtml = '<p class="muted">На башне нельзя размещать войска. Башня не приносит дохода; содержание — 1 🪙/раунд.</p>';
+      if (c.tower) hintHtml = '<p class="muted">На башне нельзя размещать войска. Башня не приносит дохода; базовое содержание — 1 🪙/раунд до культурного коэффициента.</p>';
       else if (c.army && !c.army.moved) hintHtml = '<p class="muted">Выберите армию и нажмите на доступную клетку для перемещения или атаки. Для найма используйте панель над картой.</p>';
       if (hintHtml) { const p = document.createElement("p"); p.className = "muted"; p.innerHTML = hintHtml; act.appendChild(p); }
     }

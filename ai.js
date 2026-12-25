@@ -148,7 +148,7 @@
         let score = -1;
         if (n.army) {
           const sum = A + n.army.str;
-          const upkeepDelta = upkeepDeltaForMerge(A, n.army.str);
+          const upkeepDelta = upkeepDeltaForMerge(A, n.army.str) * OW.cultureCostMultiplier(state, pid, nk);
           const economy = OW.economyOf(state, pid);
           const margin = economy.income - economy.upkeep;
           const targetFront = OW.neighbors(state, nk).some((ek) => {
@@ -195,7 +195,8 @@
         .filter((c) => !c.tower && !c.army && isBorder(c))
         .sort((a, b) => (b.oil ? 1 : 0) - (a.oil ? 1 : 0));
       for (const c of cands) {
-        if (OW.goldAt(state, pid, c.key) >= OW.C.TOWER_COST + 20) { OW.actions.buildTower(state, c.key, pid); break; }
+        const towerCost = OW.militaryCostAt(state, pid, c.key, OW.C.TOWER_COST);
+        if (OW.goldAt(state, pid, c.key) >= towerCost + 20) { OW.actions.buildTower(state, c.key, pid); break; }
       }
     }
 
@@ -214,8 +215,8 @@
       if (c.army) {
         if (c.army.str >= OW.C.MAX_ARMY || !isSafe(c)) continue;
         const next = c.army.str + 1;
-        const cost = OW.costToLevel(next);
-        const upkeepDelta = armyUpkeep(next) - armyUpkeep(c.army.str);
+        const cost = OW.militaryCostAt(state, pid, c.key, OW.costToLevel(next));
+        const upkeepDelta = (armyUpkeep(next) - armyUpkeep(c.army.str)) * OW.cultureCostMultiplier(state, pid, c.key);
         const nearbyThreat = OW.neighbors(state, c.key).some((nk) => {
           const enemy = state.cells[nk];
           return enemy && enemy.owner >= 0 && enemy.owner !== pid && OW.defenseOf(state, nk, pid) >= c.army.str;
@@ -230,10 +231,10 @@
           OW.actions.hire(state, c.key, pid);
         }
       } else {
-        const cost = OW.costToLevel(1);
+        const cost = OW.militaryCostAt(state, pid, c.key, OW.costToLevel(1));
         // Peasants are the economical default; preserve enough income to pay
         // for existing armies before expanding the standing force.
-        if (localGold >= cost + 5 && margin >= OW.UNITS[1].upkeep + 1) {
+        if (localGold >= cost + 5 && margin >= OW.UNITS[1].upkeep * OW.cultureCostMultiplier(state, pid, c.key) + 1) {
           OW.actions.hire(state, c.key, pid);
         }
       }
