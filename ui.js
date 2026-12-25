@@ -84,7 +84,7 @@
       const culturePct = culturalProvinces ? Math.round(titularCulture / culturalProvinces) : null;
       const status = p.alive ? (p.isAI ? "🤖" : "🧑") : "💀 уничтожена";
       const cls = p.alive ? "" : "dead";
-      return '<div class="prow ' + cls + '">' +
+      return '<div class="prow ' + cls + '" data-player-id="' + p.id + '" role="button" tabindex="0" aria-label="Переместить карту к державе ' + esc(p.name) + '">' +
         '<span class="dot" style="background:' + p.color + '"></span>' +
         '<span class="pname">' + esc(p.name) + (p.id === 0 ? " (вы)" : "") + "</span>" +
         '<span class="pstat">' + p.gold + "🪙</span>" +
@@ -336,6 +336,32 @@
       overOverlay: $("over-overlay"), overTitle: $("over-title"), overText: $("over-text"),
       overStats: $("over-stats"), btnAgain: $("btn-again"),
     };
+
+    function focusPlayer(playerId) {
+      const s = OW.state;
+      if (!s) return;
+      const owned = s.cellList.map(k => s.cells[k]).filter(c => c && c.owner === playerId);
+      if (!owned.length) { toast("У этой державы больше нет провинций"); return; }
+      // Focus the visual center of the empire, then choose its nearest actual province.
+      const center = owned.reduce((a,c) => ({q:a.q+c.q, r:a.r+c.r}), {q:0,r:0});
+      center.q /= owned.length; center.r /= owned.length;
+      let target = owned[0], best = Infinity;
+      for (const c of owned) {
+        const d = OW.hex.dist(c.q, c.r, center.q, center.r);
+        if (d < best) { best = d; target = c; }
+      }
+      OW.render.focusCell(target.key);
+      toast("Карта перемещена к державе: " + s.players[playerId].name, 1400);
+    }
+    els.playersList.addEventListener("click", (event) => {
+      const row = event.target.closest(".prow[data-player-id]");
+      if (row) focusPlayer(Number(row.dataset.playerId));
+    });
+    els.playersList.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const row = event.target.closest(".prow[data-player-id]");
+      if (row) { event.preventDefault(); focusPlayer(Number(row.dataset.playerId)); }
+    });
 
     const unitFiles = {1:"peasant.png",2:"spearman.png",3:"knight.png",4:"paladin.png"};
     const unitNames = {1:"Крестьянин",2:"Копейщик",3:"Рыцарь",4:"Паладин"};

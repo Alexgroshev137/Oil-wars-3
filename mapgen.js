@@ -103,6 +103,8 @@
       if (neutral >= target) break;
       const c = cells[k];
       const owner = c.owner;
+      // Preserve a small viable starting core for every empire.
+      if (countOwner(cells, owner) <= 7) continue;
       const cap = capitals.find((cp) => cp.owner === owner);
       c.owner = -1;
       if (!isConnected(cells, cap.key, owner)) c.owner = owner;
@@ -133,10 +135,16 @@
   function carveObstacles(rand, cells, cellList, capitals, R) {
     const capKeys = new Set(capitals.map(c => c.key));
     const obstacles = [];
+    const obstacleKeys = new Set();
+    const ownerCounts = new Map();
+    for (const k of cellList) { const owner = cells[k] && cells[k].owner; if (owner >= 0) ownerCounts.set(owner, (ownerCounts.get(owner) || 0) + 1); }
     function remainsConnected(removeKey) {
-      const remaining = cellList.filter(k => k !== removeKey && !!cells[k]);
-      if (!remaining.length) return false;
-      const seen = new Set([remaining[0]]), queue = [remaining[0]];
+      const remainingCount = cellList.length - obstacles.length - 1;
+      if (remainingCount <= 0) return false;
+      let first = null;
+      for (const k of cellList) if (k !== removeKey && cells[k]) { first = k; break; }
+      if (!first) return false;
+      const seen = new Set([first]), queue = [first];
       for (let h=0; h<queue.length; h++) {
         const [q,r] = OW.hex.parseKey(queue[h]);
         for (const n of OW.hex.neighbors(q,r)) {
@@ -144,30 +152,53 @@
           seen.add(n.key); queue.push(n.key);
         }
       }
-      return seen.size === remaining.length;
+      return seen.size === remainingCount;
     }
-    function carve(type, clusterCount, maxSize) {
-      const available = cellList.filter(k => !capKeys.has(k) && !obstacles.some(o => o.key === k));
+    function carve(type, clusterCount, maxSize, elongated) {
       for (let cluster=0; cluster<clusterCount; cluster++) {
+        const available = cellList.filter(k => cells[k] && !capKeys.has(k) && !obstacleKeys.has(k));
         if (!available.length) break;
-        let frontier = [available[Math.floor(rand()*available.length)]], added = 0;
+        const seedKey = available[Math.floor(rand()*available.length)];
+        const seed = cells[seedKey];
+        const angle = rand() * Math.PI * 2;
+        const dx = Math.cos(angle), dy = Math.sin(angle);
+        let frontier = [seedKey], added = 0;
         const target = 4 + Math.floor(rand() * (maxSize-3));
         while (frontier.length && added < target) {
-          const idx = Math.floor(rand()*frontier.length), key = frontier.splice(idx,1)[0];
-          if (!cells[key] || capKeys.has(key) || obstacles.some(o=>o.key===key)) continue;
-          if (!remainsConnected(key)) continue;
+          // Directional growth creates narrow, winding lakes and mountain chains
+          // instead of only round obstacle blobs.
+          let bestIndex = 0, bestScore = -Infinity;
+          for (let i=0; i<frontier.length; i++) {
+            const c = cells[frontier[i]];
+            if (!c) continue;
+            const vx = c.q - seed.q, vy = c.r - seed.r;
+            const along = vx*dx + vy*dy;
+            const across = Math.abs(-vx*dy + vy*dx);
+            const score = elongated ? along - across*0.42 + rand()*1.25 : -Math.abs(along)*0.12 - across*0.12 + rand()*1.5;
+            if (score > bestScore) { bestScore = score; bestIndex = i; }
+          }
+          const key = frontier.splice(bestIndex,1)[0];
+          if (!cells[key] || capKeys.has(key) || obstacleKeys.has(key)) continue;
           const c = cells[key];
+          if (c.owner >= 0 && (ownerCounts.get(c.owner) || 0) <= 6) continue;
+          if (!remainsConnected(key)) continue;
           obstacles.push({key,q:c.q,r:c.r,type});
+          if (c.owner >= 0) ownerCounts.set(c.owner, ownerCounts.get(c.owner) - 1);
+          obstacleKeys.add(key);
           delete cells[key];
-          const [q,r] = OW.hex.parseKey(key);
-          for (const n of OW.hex.neighbors(q,r)) if (cells[n.key] && !capKeys.has(n.key) && !obstacles.some(o=>o.key===n.key) && !frontier.includes(n.key)) frontier.push(n.key);
+          for (const n of OW.hex.neighbors(c.q,c.r)) {
+            if (cells[n.key] && !capKeys.has(n.key) && !obstacleKeys.has(n.key) && !frontier.includes(n.key)) frontier.push(n.key);
+          }
           added++;
         }
       }
     }
-    // Several irregular lakes, plus two longer mountain chains forming passes and peninsulas.
-    carve("water", 3, 9);
-    carve("cliff", 2, 12);
+    // More numerous, irregular lakes and long broken mountain chains.
+    // Their narrow channels leave several land corridors and peninsulas.
+    carve("water", 5, 14, true);
+    carve("cliff", 4, 17, true);
+    carve("water", 2, 7, false);
+    carve("cliff", 2, 8, false);
     return obstacles;
   }
 
@@ -182,17 +213,26 @@
       // Fjord-like inlets and long peninsulas: angular lobes plus narrow inward cuts.
       // A radial boundary keeps every coastal land sector connected to the interior.
       const fjords = [
-        { a: -2.55, w: 0.20, d: 3.2 },
-        { a: -1.05, w: 0.16, d: 2.7 },
-        { a: 0.35, w: 0.19, d: 3.0 },
-        { a: 2.05, w: 0.17, d: 2.8 }
+        { a: -2.82, w: 0.17, d: 3.8 }, { a: -2.18, w: 0.13, d: 2.7 },
+        { a: -1.48, w: 0.19, d: 3.4 }, { a: -0.72, w: 0.14, d: 3.1 },
+        { a: 0.08, w: 0.18, d: 3.7 }, { a: 0.82, w: 0.13, d: 2.8 },
+        { a: 1.56, w: 0.17, d: 3.5 }, { a: 2.34, w: 0.15, d: 3.2 }
       ];
-      let inlet = 0;
+      const headlands = [
+        { a: -2.48, w: 0.19, d: 1.9 }, { a: -1.12, w: 0.16, d: 1.6 },
+        { a: -0.18, w: 0.15, d: 1.8 }, { a: 0.55, w: 0.18, d: 1.7 },
+        { a: 1.22, w: 0.16, d: 1.9 }, { a: 2.82, w: 0.18, d: 1.6 }
+      ];
+      let inlet = 0, peninsula = 0;
       for (const f of fjords) {
-        let delta = Math.atan2(Math.sin(angle - f.a), Math.cos(angle - f.a));
+        const delta = Math.atan2(Math.sin(angle - f.a), Math.cos(angle - f.a));
         inlet += f.d * Math.exp(-(delta * delta) / (2 * f.w * f.w));
       }
-      const edge = R - 1 + 1.15 * Math.sin(angle * 3 + 0.7) + 0.85 * Math.sin(angle * 5 - 1.1) + 0.55 * Math.sin(angle * 9 + 0.4) - inlet;
+      for (const h of headlands) {
+        const delta = Math.atan2(Math.sin(angle - h.a), Math.cos(angle - h.a));
+        peninsula += h.d * Math.exp(-(delta * delta) / (2 * h.w * h.w));
+      }
+      const edge = R - 1 + 1.35 * Math.sin(angle * 3 + 0.7) + 1.05 * Math.sin(angle * 5 - 1.1) + 0.72 * Math.sin(angle * 9 + 0.4) + 0.38 * Math.sin(angle * 13 - 0.8) + peninsula - inlet;
       if (dist > edge) continue;
       const key = OW.hex.key(q, r);
       cells[key] = { key, q, r, owner: -1, oil: false, tower: false, army: null };
