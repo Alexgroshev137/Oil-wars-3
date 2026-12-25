@@ -156,16 +156,17 @@
     const goldEl = els.mapEcoGold, netEl = els.mapEcoNet;
     if (!key) { goldEl.textContent = "0 🪙"; netEl.textContent = "нет территории"; netEl.className = ""; return; }
     const anchor = state.economyMap[key];
-    let income = 0, upkeep = 0;
-    for (const k of state.cellList) {
-      const c = state.cells[k];
-      if (c.owner !== 0 || state.economyMap[k] !== anchor) continue;
-      income += OW.provinceIncome(c);
-      upkeep += (c.army ? OW.UNITS[c.army.str].upkeep : 0) + (c.tower ? 1 : 0);
-    }
-    const balance = Math.round(income) - upkeep;
-    goldEl.textContent = OW.goldAt(state, 0, key).toFixed(0) + " 🪙";
-    netEl.textContent = (balance >= 0 ? "+" : "") + balance;
+    const forecast = OW.economyForecast(state, 0);
+    const component = forecast.components.find(e => e.anchor === anchor);
+    const balance = component ? component.delta : 0;
+    // Show only whole coins and never overstate what the treasury can actually spend.
+    goldEl.textContent = Math.floor(OW.goldAt(state, 0, key) + 1e-7) + " 🪙";
+    // Forecast delta is the exact next-turn treasury change; retain cents only
+    // when an isolated treasury is exhausted by upkeep.
+    const shownBalance = Math.abs(balance - Math.round(balance)) < 1e-8
+      ? String(Math.round(balance))
+      : balance.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
+    netEl.textContent = (balance >= 0 ? "+" : "") + shownBalance;
     netEl.className = balance >= 0 ? "pos" : "neg";
   }
 
@@ -501,7 +502,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=1.6.3", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.6.5", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 
