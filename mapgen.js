@@ -195,10 +195,10 @@
     }
     // More numerous, irregular lakes and long broken mountain chains.
     // Their narrow channels leave several land corridors and peninsulas.
-    carve("water", 5, 14, true);
-    carve("cliff", 4, 17, true);
-    carve("water", 2, 7, false);
-    carve("cliff", 2, 8, false);
+    carve("water", 7, 17, true);
+    carve("cliff", 6, 20, true);
+    carve("water", 3, 10, false);
+    carve("cliff", 3, 11, false);
     return obstacles;
   }
 
@@ -213,15 +213,20 @@
       // Fjord-like inlets and long peninsulas: angular lobes plus narrow inward cuts.
       // A radial boundary keeps every coastal land sector connected to the interior.
       const fjords = [
-        { a: -2.82, w: 0.17, d: 3.8 }, { a: -2.18, w: 0.13, d: 2.7 },
-        { a: -1.48, w: 0.19, d: 3.4 }, { a: -0.72, w: 0.14, d: 3.1 },
-        { a: 0.08, w: 0.18, d: 3.7 }, { a: 0.82, w: 0.13, d: 2.8 },
-        { a: 1.56, w: 0.17, d: 3.5 }, { a: 2.34, w: 0.15, d: 3.2 }
+        { a: -2.92, w: 0.16, d: 4.5 }, { a: -2.48, w: 0.12, d: 2.8 },
+        { a: -2.02, w: 0.15, d: 3.6 }, { a: -1.48, w: 0.19, d: 4.1 },
+        { a: -1.02, w: 0.12, d: 2.9 }, { a: -0.58, w: 0.14, d: 3.8 },
+        { a: -0.12, w: 0.16, d: 4.2 }, { a: 0.42, w: 0.12, d: 3.0 },
+        { a: 0.88, w: 0.15, d: 3.7 }, { a: 1.38, w: 0.18, d: 4.0 },
+        { a: 1.92, w: 0.12, d: 2.9 }, { a: 2.42, w: 0.15, d: 3.8 }
       ];
       const headlands = [
-        { a: -2.48, w: 0.19, d: 1.9 }, { a: -1.12, w: 0.16, d: 1.6 },
-        { a: -0.18, w: 0.15, d: 1.8 }, { a: 0.55, w: 0.18, d: 1.7 },
-        { a: 1.22, w: 0.16, d: 1.9 }, { a: 2.82, w: 0.18, d: 1.6 }
+        { a: -2.68, w: 0.17, d: 2.3 }, { a: -2.20, w: 0.14, d: 1.8 },
+        { a: -1.70, w: 0.16, d: 2.1 }, { a: -1.12, w: 0.16, d: 2.2 },
+        { a: -0.82, w: 0.13, d: 1.8 }, { a: -0.30, w: 0.15, d: 2.4 },
+        { a: 0.18, w: 0.13, d: 1.9 }, { a: 0.62, w: 0.18, d: 2.3 },
+        { a: 1.08, w: 0.14, d: 2.0 }, { a: 1.62, w: 0.16, d: 2.4 },
+        { a: 2.12, w: 0.13, d: 1.9 }, { a: 2.72, w: 0.17, d: 2.2 }
       ];
       let inlet = 0, peninsula = 0;
       for (const f of fjords) {
@@ -232,7 +237,7 @@
         const delta = Math.atan2(Math.sin(angle - h.a), Math.cos(angle - h.a));
         peninsula += h.d * Math.exp(-(delta * delta) / (2 * h.w * h.w));
       }
-      const edge = R - 1 + 1.35 * Math.sin(angle * 3 + 0.7) + 1.05 * Math.sin(angle * 5 - 1.1) + 0.72 * Math.sin(angle * 9 + 0.4) + 0.38 * Math.sin(angle * 13 - 0.8) + peninsula - inlet;
+      const edge = R - 1 + 1.55 * Math.sin(angle * 3 + 0.7) + 1.20 * Math.sin(angle * 5 - 1.1) + 0.90 * Math.sin(angle * 9 + 0.4) + 0.52 * Math.sin(angle * 13 - 0.8) + peninsula - inlet;
       if (dist > edge) continue;
       const key = OW.hex.key(q, r);
       cells[key] = { key, q, r, owner: -1, oil: false, tower: false, army: null };

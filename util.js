@@ -72,7 +72,7 @@
 
   /* ---------------- Game constants ---------------- */
   OW.C = {
-    MAP_RADIUS: 16,         // large irregular map, about 800 provinces
+    MAP_RADIUS: 18,         // expanded irregular map, about 1,000+ playable land cells
     PLAYER_COUNT: 24,        // 1 human + 23 AI
     START_GOLD: 36,
     NORMAL_INCOME: 1,

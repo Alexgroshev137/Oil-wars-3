@@ -82,6 +82,7 @@
         }
       }
       const culturePct = culturalProvinces ? Math.round(titularCulture / culturalProvinces) : null;
+      const mapPct = state.cellList.length ? (prov.total / state.cellList.length * 100) : 0;
       const status = p.alive ? (p.isAI ? "🤖" : "🧑") : "💀 уничтожена";
       const cls = p.alive ? "" : "dead";
       return '<div class="prow ' + cls + '" data-player-id="' + p.id + '" role="button" tabindex="0" aria-label="Переместить карту к державе ' + esc(p.name) + '">' +
@@ -92,6 +93,7 @@
         '<div class="pmetrics"><span>Мощь <b>+' + Math.round(economicPower) + '</b></span>' +
         '<span>Пров. <b>' + prov.total + (prov.oil ? ' · 🛢' + prov.oil : '') + '</b></span>' +
         '<span>Титульная культура <b>' + (culturePct == null ? '—' : culturePct + '%') + '</b></span>' +
+        '<span>Карта <b>' + mapPct.toFixed(1).replace('.', ',') + '%</b></span>' +
         '<span>Армия <b>⚔' + prov.armyPower + '</b></span></div>' +
         '</div>';
     }).join("");
