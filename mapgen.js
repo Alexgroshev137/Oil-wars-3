@@ -179,7 +179,20 @@
     for (const { q, r } of OW.hex.cellsInRadius(R)) {
       const dist = OW.hex.dist(q, r, 0, 0);
       const angle = Math.atan2(r, q + r / 2);
-      const edge = R - 1 + 1.65 * Math.sin(angle * 3 + 0.7) + 0.9 * Math.sin(angle * 5 - 1.1);
+      // Fjord-like inlets and long peninsulas: angular lobes plus narrow inward cuts.
+      // A radial boundary keeps every coastal land sector connected to the interior.
+      const fjords = [
+        { a: -2.55, w: 0.20, d: 3.2 },
+        { a: -1.05, w: 0.16, d: 2.7 },
+        { a: 0.35, w: 0.19, d: 3.0 },
+        { a: 2.05, w: 0.17, d: 2.8 }
+      ];
+      let inlet = 0;
+      for (const f of fjords) {
+        let delta = Math.atan2(Math.sin(angle - f.a), Math.cos(angle - f.a));
+        inlet += f.d * Math.exp(-(delta * delta) / (2 * f.w * f.w));
+      }
+      const edge = R - 1 + 1.15 * Math.sin(angle * 3 + 0.7) + 0.85 * Math.sin(angle * 5 - 1.1) + 0.55 * Math.sin(angle * 9 + 0.4) - inlet;
       if (dist > edge) continue;
       const key = OW.hex.key(q, r);
       cells[key] = { key, q, r, owner: -1, oil: false, tower: false, army: null };

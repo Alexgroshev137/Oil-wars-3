@@ -64,6 +64,7 @@
 
     // Compact economy indicator follows the connected territory containing the selected cell.
     renderMapEconomy(state);
+    renderTitularCulture(state);
     const pc = OW.countProvinces(state, 0);
 
     // players
@@ -133,6 +134,21 @@
     if (OW.render && OW.render.redraw) OW.render.redraw();
   }
 
+  function renderTitularCulture(state) {
+    const el = els.titularCulture;
+    if (!el) return;
+    let total = 0, count = 0;
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      if (c.owner !== 0 || c.oil) continue;
+      total += OW.cultureShare(c, 0) * 100;
+      count++;
+    }
+    const pct = count ? Math.round(total / count) : null;
+    el.textContent = "👍 " + (pct == null ? "—" : pct + "%");
+    el.title = "Уровень титульной культуры: средняя доля вашей культуры в обычных провинциях (нефть не учитывается)";
+  }
+
   function renderMapEconomy(state) {
     OW.syncEconomies(state);
     let key = state.selected && state.cells[state.selected] && state.cells[state.selected].owner === 0 ? state.selected : null;
@@ -149,7 +165,7 @@
     }
     const balance = Math.round(income) - upkeep;
     goldEl.textContent = OW.goldAt(state, 0, key).toFixed(0) + " 🪙";
-    netEl.textContent = (balance >= 0 ? "+" : "") + balance + " 🪙/ход";
+    netEl.textContent = (balance >= 0 ? "+" : "") + balance;
     netEl.className = balance >= 0 ? "pos" : "neg";
   }
 
@@ -312,7 +328,7 @@
       endTurn: $("btn-end-turn"), undo: $("btn-undo"), newGame: $("btn-new"),
       deployToolbar: $("deploy-toolbar"), nextUnit: $("next-unit"),
       deployUnit: $("deploy-unit"), deployUnitImg: $("deploy-unit-img"), deployUnitName: $("deploy-unit-cost"), deployTower: $("deploy-tower"), deployTowerCost: $("deploy-tower-cost"),
-      mapEcoGold: $("map-eco-gold"), mapEcoNet: $("map-eco-net"),
+      mapEcoGold: $("map-eco-gold"), mapEcoNet: $("map-eco-net"), titularCulture: $("titular-culture"),
       provBody: $("prov-body"), provActions: $("prov-actions"), provHover: $("prov-hover"),
       playersList: $("players-list"), goalsProgress: $("goals-progress"), logList: $("log-list"),
       startOverlay: $("start-overlay"), btnContinue: $("btn-continue"), btnNewGame: $("btn-new-game"),
@@ -485,7 +501,7 @@
     // PWA service worker
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=1.6.0", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=1.6.3", { updateViaCache: "none" }).then((reg) => reg.update()).catch(() => {});
       });
     }
 

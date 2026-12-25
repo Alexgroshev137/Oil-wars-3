@@ -90,7 +90,13 @@
     return best;
   };
 
-  /* Reposition: move interior armies toward the frontier / toward oil, merge armies (sum <= 4). */
+  const armyUpkeep = (strength) => OW.UNITS[strength] ? OW.UNITS[strength].upkeep : 0;
+  const upkeepDeltaForMerge = (a, b) => armyUpkeep(a + b) - armyUpkeep(a) - armyUpkeep(b);
+  OW.aiMergeUpkeepDelta = upkeepDeltaForMerge;
+
+  /* Reposition: move interior armies toward the frontier / toward oil. Merging
+     is treated as an expensive commitment because a combined elite army can
+     cost much more upkeep than the two separate formations. */
   OW.aiBestMove = function (state, pid) {
     // BFS distance fields over own cells
     const dFront = {}, dOil = {}, dCultureFront = {};
@@ -141,8 +147,24 @@
         if (n.army && n.army.str + A > OW.C.MAX_ARMY) continue; // cannot merge > 4
         let score = -1;
         if (n.army) {
-          // merge with neighbor, prefer positions closer to the front
-          score = 25 - (nk in dFront ? dFront[nk] : 999) * 2 + Math.random() * 2;
+          const sum = A + n.army.str;
+          const upkeepDelta = upkeepDeltaForMerge(A, n.army.str);
+          const economy = OW.economyOf(state, pid);
+          const margin = economy.income - economy.upkeep;
+          const targetFront = OW.neighbors(state, nk).some((ek) => {
+            const enemy = state.cells[ek];
+            return enemy && enemy.owner !== pid && sum > OW.defenseOf(state, ek, pid);
+          });
+          // A merge is worthwhile when it creates a real attack option or
+          // when its extra recurring upkeep is comfortably affordable.
+          const affordable = upkeepDelta <= Math.max(0, margin - 2);
+          if (targetFront || affordable) {
+            const distance = nk in dFront ? dFront[nk] : 999;
+            score = 27 - distance * 2 - Math.max(0, upkeepDelta) * (affordable ? 1.1 : 2.8);
+            if (targetFront) score += 24;
+            if (!affordable && targetFront) score -= Math.max(0, upkeepDelta - margin) * 1.5;
+            score += Math.random() * 1.5;
+          }
         } else {
           const nf = nk in dFront ? dFront[nk] : 999;
           const no = nk in dOil ? dOil[nk] : 999;
@@ -177,21 +199,43 @@
       }
     }
 
-    // hire / upgrade: oil provinces first, then border, keep reserve, stay within upkeep budget
+    // Hire and upgrade with a real upkeep budget. High-level armies are
+    // expensive investments: do not create them merely because the treasury
+    // can pay the one-time recruitment price.
     const ordered = cells
       .filter((c) => !c.tower)
       .sort((a, b) => (b.oil ? 1 : 0) - (a.oil ? 1 : 0) || (isBorder(b) ? 1 : 0) - (isBorder(a) ? 1 : 0));
     for (const c of ordered) {
       if (state.phase === "over") break;
       const e = OW.economyOf(state, pid);
+      const localGold = OW.goldAt(state, pid, c.key);
+      const margin = e.income - e.upkeep;
+      const reserve = Math.max(8, Math.ceil(e.income * 1.25));
       if (c.army) {
-        if (c.army.str < OW.C.MAX_ARMY && isSafe(c)) {
-          const cost = OW.costToLevel(c.army.str + 1);
-          if (OW.goldAt(state, pid, c.key) >= cost + 6 && e.upkeep + 1 <= e.income) OW.actions.hire(state, c.key, pid);
+        if (c.army.str >= OW.C.MAX_ARMY || !isSafe(c)) continue;
+        const next = c.army.str + 1;
+        const cost = OW.costToLevel(next);
+        const upkeepDelta = armyUpkeep(next) - armyUpkeep(c.army.str);
+        const nearbyThreat = OW.neighbors(state, c.key).some((nk) => {
+          const enemy = state.cells[nk];
+          return enemy && enemy.owner >= 0 && enemy.owner !== pid && OW.defenseOf(state, nk, pid) >= c.army.str;
+        });
+        const elite = next >= 3;
+        const upkeepAffordable = margin >= upkeepDelta + (elite ? 3 : 1);
+        const treasurySafe = localGold >= cost + reserve;
+        // Knights/paladins are only commissioned when there is a concrete
+        // military reason nearby and the empire can sustain their upkeep.
+        const strategicallyNeeded = !elite || nearbyThreat || (next === 4 && cells.filter(x => x.army && x.army.str >= 3).length < 1);
+        if (treasurySafe && upkeepAffordable && strategicallyNeeded) {
+          OW.actions.hire(state, c.key, pid);
         }
       } else {
         const cost = OW.costToLevel(1);
-        if (OW.goldAt(state, pid, c.key) >= cost + 8 && e.upkeep + 1 <= e.income) OW.actions.hire(state, c.key, pid);
+        // Peasants are the economical default; preserve enough income to pay
+        // for existing armies before expanding the standing force.
+        if (localGold >= cost + 5 && margin >= OW.UNITS[1].upkeep + 1) {
+          OW.actions.hire(state, c.key, pid);
+        }
       }
     }
   };
