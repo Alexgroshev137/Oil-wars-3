@@ -780,6 +780,45 @@
     return p.lastEconomy;
   };
 
+
+  /* Independent cultural revolts: each empty foreign province rolls once per round.
+     A successful rebel peasant is marked moved so it cannot act until its next turn. */
+  OW.REVOLT_BASE_CHANCE = 0.05;
+  OW.REVOLT_CULTURE_THRESHOLD = 50;
+  OW.REVOLT_RESERVE = 6;
+  OW.revoltChance = function (minoritySharePct) {
+    const share = Number(minoritySharePct) || 0;
+    if (share <= OW.REVOLT_CULTURE_THRESHOLD) return 0;
+    return OW.REVOLT_BASE_CHANCE * Math.min(1, (share - OW.REVOLT_CULTURE_THRESHOLD) / 50);
+  };
+  OW.resolveRevolts = function (state, random = Math.random) {
+    const candidates = state.cellList.slice();
+    let revolts = 0;
+    for (const key of candidates) {
+      const cell = state.cells[key];
+      if (!cell || cell.owner < 0 || cell.oil || cell.army || cell.tower) continue;
+      const cultures = Object.entries(OW.ensureCulture(cell) || {})
+        .map(([id, share]) => ({ pid: Number(id), share: Number(share) || 0 }))
+        .filter(x => Number.isInteger(x.pid) && x.pid >= 0 && x.pid < state.players.length &&
+          x.pid !== cell.owner && x.share > OW.REVOLT_CULTURE_THRESHOLD && state.players[x.pid] && state.players[x.pid].alive)
+        .sort((a,b) => a.pid - b.pid);
+      for (const minority of cultures) {
+        if (random() >= OW.revoltChance(minority.share)) continue;
+        const formerOwner = cell.owner;
+        cell.owner = minority.pid;
+        cell.army = { owner: minority.pid, str: 1, moved: true };
+        cell.tower = false; // candidates already exclude towers; keep ownership state explicit.
+        OW.syncEconomies(state);
+        OW.changeGoldAt(state, minority.pid, key, OW.REVOLT_RESERVE);
+        OW.log(state, "warn", state.players[minority.pid].name + ": восстание! Крестьянин захватил провинцию у " + state.players[formerOwner].name + " и получил запас 6 🪙.");
+        revolts++;
+        break; // only one uprising can occupy a province.
+      }
+    }
+    if (revolts) OW.syncEconomies(state);
+    return revolts;
+  };
+
   OW.endTurn = function (state) {
     if (state.phase !== "player") return { ok: false, msg: "Сейчас не ваш ход" };
     // Starting the next turn permanently seals this turn's action history.
@@ -808,6 +847,8 @@
       // AI actions are also a complete turn: resolve any newly isolated armies
       // after all AI players have finished, before the human can act.
       if (state.phase !== "over") OW.checkComponentArmySustainability(state);
+      // Revolts happen after all ordinary moves; new peasants stand still this turn.
+      if (state.phase !== "over") OW.resolveRevolts(state);
       if (state.phase !== "over") state.phase = "player";
     }
     state.selected = null;
