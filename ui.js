@@ -136,32 +136,33 @@
     if (OW.render && OW.render.redraw) OW.render.redraw();
   }
 
+  function selectedPlayerComponent(state, pid) {
+    OW.syncEconomies(state);
+    let key = state.selected && state.cells[state.selected] && state.cells[state.selected].owner === pid ? state.selected : null;
+    if (!key) key = state.cellList.find(k => state.cells[k].owner === pid) || null;
+    if (!key) return null;
+    const anchor = state.economyMap[key];
+    const forecast = OW.economyForecast(state, pid);
+    return { key, anchor, component: forecast.components.find(e => e.anchor === anchor) || null };
+  }
+
   function renderTitularCulture(state) {
     const el = els.titularCulture;
     if (!el) return;
-    let total = 0, count = 0;
-    for (const k of state.cellList) {
-      const c = state.cells[k];
-      if (c.owner !== 0 || c.oil) continue;
-      total += OW.cultureShare(c, 0) * 100;
-      count++;
-    }
-    const pct = count ? Math.round(total / count) : null;
+    const selected = selectedPlayerComponent(state, 0);
+    const component = selected && selected.component;
+    const pct = component && component.normal ? Math.round(component.titularShare / component.normal * 100) : null;
     el.textContent = "👍 " + (pct == null ? "—" : pct + "%");
-    el.title = "Уровень титульной культуры: средняя доля вашей культуры в обычных провинциях (нефть не учитывается)";
+    el.title = "Уровень титульной культуры выбранной связной части: средняя доля вашей культуры в обычных провинциях этой части (нефть не учитывается)";
   }
 
   function renderMapEconomy(state) {
-    OW.syncEconomies(state);
-    let key = state.selected && state.cells[state.selected] && state.cells[state.selected].owner === 0 ? state.selected : null;
-    if (!key) key = state.cellList.find(k => state.cells[k].owner === 0) || null;
+    const selected = selectedPlayerComponent(state, 0);
     const goldEl = els.mapEcoGold, netEl = els.mapEcoNet;
-    if (!key) { goldEl.textContent = "0 🪙"; netEl.textContent = "нет территории"; netEl.className = ""; return; }
-    const anchor = state.economyMap[key];
-    const forecast = OW.economyForecast(state, 0);
-    const component = forecast.components.find(e => e.anchor === anchor);
-    const balance = component ? component.delta : 0;
-    // Show only whole coins and never overstate what the treasury can actually spend.
+    if (!selected) { goldEl.textContent = "0 🪙"; netEl.textContent = "нет территории"; netEl.className = ""; return; }
+    const key = selected.key;
+    const component = selected.component;
+    // Keep treasury, forecast and culture tied to the exact same component.
     goldEl.textContent = Math.floor(OW.goldAt(state, 0, key) + 1e-7) + " 🪙";
     // Show whole coins and reconcile the displayed change with the next
     // displayed treasury balance exactly.

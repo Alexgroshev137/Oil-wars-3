@@ -758,25 +758,27 @@
     // Starting the next turn permanently seals this turn's action history.
     state.undoHistory = [];
     state.phase = "ai";
-    const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
-    for (const pid of order) {
-      if (state.phase === "over") break;
-      OW.aiTurn(state, pid);
-    }
     if (state.phase !== "over") {
       state.round++;
-      // Culture shifts toward each province's current owner before income is calculated.
+      // Settle every state's economy BEFORE any army receives its next move.
+      // Assimilation is part of the new round and therefore precedes income.
       for (const k of state.cellList) OW.assimilateCell(state.cells[k]);
       for (const p of state.players) {
         if (!p.alive) continue;
         OW.applyRoundEconomy(state, p.id);
       }
+      // Only armies that survived the upkeep settlement become ready to move.
       for (const k of state.cellList) {
         const c = state.cells[k];
         if (c.army) c.army.moved = false;
       }
       OW.log(state, "info", "—— Раунд " + state.round + " ——");
-      state.phase = "player";
+      const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
+      for (const pid of order) {
+        if (state.phase === "over") break;
+        OW.aiTurn(state, pid);
+      }
+      if (state.phase !== "over") state.phase = "player";
     }
     state.selected = null;
     state.hover = null;
