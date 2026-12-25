@@ -385,6 +385,99 @@
     ctx.restore();
   }
 
+
+  // Paint connected obstacle groups as one continuous landform. Political cell
+  // borders are drawn later, so the terrain artwork itself never repeats per hex.
+  function drawObstacleGroups(ctx, state, size) {
+    const obstacles = state.obstacles || [];
+    const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
+    const seen = new Set();
+    const dirs = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+    for (const first of obstacles) {
+      const firstKey = OW.hex.key(first.q,first.r);
+      if (seen.has(firstKey)) continue;
+      const type = first.type;
+      const group = [], stack = [first]; seen.add(firstKey);
+      while (stack.length) {
+        const o = stack.pop(); group.push(o);
+        for (const [dq,dr] of dirs) {
+          const k = OW.hex.key(o.q+dq,o.r+dr), n = byKey.get(k);
+          if (n && n.type === type && !seen.has(k)) { seen.add(k); stack.push(n); }
+        }
+      }
+      const points = group.map(o => { const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX); return toScreen(p.x,p.y); });
+      const minX=Math.min(...points.map(p=>p.x))-size*1.1, maxX=Math.max(...points.map(p=>p.x))+size*1.1;
+      const minY=Math.min(...points.map(p=>p.y))-size*1.1, maxY=Math.max(...points.map(p=>p.y))+size*1.1;
+      ctx.save();
+      ctx.beginPath();
+      for (const p of points) { const corners=OW.hex.corners(p.x,p.y,size*.96); ctx.moveTo(corners[0].x,corners[0].y); for(let i=1;i<6;i++)ctx.lineTo(corners[i].x,corners[i].y);ctx.closePath(); }
+      ctx.clip();
+      if (type === 'water') {
+        const g=ctx.createLinearGradient(minX,minY,maxX,maxY);
+        g.addColorStop(0,'#2c718e'); g.addColorStop(.48,'#247f9c'); g.addColorStop(1,'#16566f');
+        ctx.fillStyle=g;ctx.fillRect(minX,minY,maxX-minX,maxY-minY);
+        // Broad, continuous current lines share the same world-space phase.
+        for(let y=minY-size;y<maxY+size;y+=size*.34){
+          ctx.beginPath();
+          for(let x=minX-size;x<=maxX+size;x+=size*.12){
+            const yy=y+Math.sin(x/size*.72+y/size*.31)*size*.035;
+            if(x===minX-size)ctx.moveTo(x,yy);else ctx.lineTo(x,yy);
+          }
+          ctx.strokeStyle='rgba(151,224,231,.24)';ctx.lineWidth=Math.max(1,size*.035);ctx.stroke();
+        }
+        for(let i=0;i<group.length*2;i++){
+          const x=minX+hash2(i+group[0].q,group[0].r)*Math.max(1,maxX-minX), y=minY+hash2(i+group[0].r,group[0].q+7)*Math.max(1,maxY-minY);
+          ctx.beginPath();ctx.ellipse(x,y,size*(.045+hash2(i,3)*.035),size*.012,0,0,Math.PI*2);
+          ctx.fillStyle='rgba(204,244,238,.36)';ctx.fill();
+        }
+        // Natural rocky shoreline is drawn only along the outside edge of the group.
+        ctx.restore(); ctx.save();
+        ctx.lineJoin='round';ctx.lineCap='round';
+        for(const o of group){
+          const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=OW.hex.corners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
+          for(let d=0;d<6;d++)if(!byKey.has(ns[d].key)||byKey.get(ns[d].key).type!=='water'){
+            const pair=[[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]][d],a=corners[pair[0]],b=corners[pair[1]];
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(20,65,68,.8)';ctx.lineWidth=Math.max(2,size*.075);ctx.stroke();
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(197,184,139,.8)';ctx.lineWidth=Math.max(1,size*.025);ctx.stroke();
+          }
+        }
+        ctx.restore();
+      } else {
+        const g=ctx.createLinearGradient(minX,minY,maxX,maxY);g.addColorStop(0,'#a9b0ad');g.addColorStop(.5,'#777f80');g.addColorStop(1,'#505b60');
+        ctx.fillStyle=g;ctx.fillRect(minX,minY,maxX-minX,maxY-minY);
+        // A continuous chain of irregular peaks, not one repeated mountain per hex.
+        const span=Math.max(size*1.2,maxX-minX), step=size*.72, ridge=[];
+        for(let x=minX-size;x<=maxX+size;x+=step){
+          const h=size*(.35+hash2(Math.round(x/step),group[0].q+group[0].r)*.62);
+          ridge.push({x,y:minY+size*.95-h});
+        }
+        ctx.beginPath();ctx.moveTo(ridge[0].x,maxY+size);ctx.lineTo(ridge[0].x,ridge[0].y);
+        for(let i=1;i<ridge.length;i++)ctx.lineTo(ridge[i].x,ridge[i].y);
+        ctx.lineTo(ridge[ridge.length-1].x,maxY+size);ctx.closePath();
+        const rock=ctx.createLinearGradient(minX,minY,maxX,maxY);rock.addColorStop(0,'#d0d0c8');rock.addColorStop(.35,'#858d8d');rock.addColorStop(1,'#465158');ctx.fillStyle=rock;ctx.fill();
+        // Snow caps follow the same continuous ridge line.
+        ctx.beginPath();
+        for(let i=0;i<ridge.length;i++){
+          const p=ridge[i],w=size*(.16+hash2(i,group[0].r)*.12);
+          if(i===0)ctx.moveTo(p.x-w,p.y+size*.22);else ctx.lineTo(p.x-w,p.y+size*.22);
+          ctx.lineTo(p.x,p.y);ctx.lineTo(p.x+w,p.y+size*.23);
+        }
+        ctx.strokeStyle='rgba(245,247,239,.9)';ctx.lineWidth=Math.max(2,size*.075);ctx.lineJoin='round';ctx.stroke();
+        // Broken rock faces and foothill vegetation add painted depth.
+        for(let i=0;i<group.length*2;i++){
+          const x=minX+hash2(i,group[0].q)*Math.max(1,maxX-minX),y=minY+size*.45+hash2(i+4,group[0].r)*Math.max(1,maxY-minY-size*.4);
+          ctx.beginPath();ctx.moveTo(x-size*.09,y+size*.07);ctx.lineTo(x,y-size*.11);ctx.lineTo(x+size*.1,y+size*.07);ctx.closePath();ctx.fillStyle=i%2?'rgba(42,52,58,.38)':'rgba(224,220,201,.28)';ctx.fill();
+        }
+        // Pine silhouettes near the lower edge of the massif.
+        for(let i=0;i<group.length;i++){
+          const x=minX+hash2(i+11,group[0].q)*Math.max(1,maxX-minX),y=maxY-size*(.18+hash2(i,group[0].r)*.2),h=size*(.18+hash2(i+8,group[0].r)*.12);
+          ctx.fillStyle='#294f42';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x-h*.42,y+h*.35);ctx.lineTo(x+h*.42,y+h*.35);ctx.closePath();ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function draw(t) {
     const ctx = R.ctx;
     const state = OW.state;
@@ -397,25 +490,8 @@
     const sel = state.selected ? state.cells[state.selected] : null;
     const selArmy = sel && sel.owner === 0 && sel.army && !sel.army.moved ? sel.army : null;
 
-    // Impassable geography: blue lakes and raised grey mountain chains.
-    for (const o of (state.obstacles || [])) {
-      const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
-      hexPath(ctx,sp.x,sp.y,s*.96);
-      if (o.type === "water") {
-        ctx.fillStyle="#3d7894"; ctx.fill();
-        ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96); ctx.clip();
-        ctx.strokeStyle="rgba(190,225,230,.48)"; ctx.lineWidth=Math.max(1,s*.035);
-        for(let j=-1;j<=1;j++){ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+j*s*.16);ctx.quadraticCurveTo(sp.x,sp.y+(j-.18)*s*.16,sp.x+s*.42,sp.y+j*s*.16);ctx.stroke();}
-        ctx.restore();
-      } else {
-        ctx.fillStyle="#686d70"; ctx.fill();
-        ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96);ctx.clip();
-        ctx.fillStyle="#858b8c";ctx.beginPath();ctx.moveTo(sp.x-s*.48,sp.y+s*.27);ctx.lineTo(sp.x-s*.12,sp.y-s*.39);ctx.lineTo(sp.x+s*.08,sp.y-s*.02);ctx.lineTo(sp.x+s*.28,sp.y-s*.3);ctx.lineTo(sp.x+s*.5,sp.y+s*.28);ctx.closePath();ctx.fill();
-        ctx.fillStyle="#d7d9d3";ctx.beginPath();ctx.moveTo(sp.x-s*.12,sp.y-s*.39);ctx.lineTo(sp.x-s*.02,sp.y-s*.2);ctx.lineTo(sp.x-s*.16,sp.y-s*.17);ctx.closePath();ctx.fill();
-        ctx.restore();
-      }
-      hexPath(ctx,sp.x,sp.y,s*.96);ctx.strokeStyle="rgba(25,38,43,.42)";ctx.lineWidth=Math.max(1,s*.025);ctx.stroke();
-    }
+    // Connected mountains and lakes are painted as continuous landforms.
+    drawObstacleGroups(ctx, state, s);
     for (const k of state.cellList) {
       const c = state.cells[k];
       const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
