@@ -183,7 +183,8 @@
     }
     const c = state.cells[key];
     const owner = c.owner >= 0 ? state.players[c.owner] : null;
-    const def = OW.defenseOf(state, key, 0);
+    const selectedArmy = state.selected && state.cells[state.selected] && state.cells[state.selected].army;
+    const def = OW.defenseOf(state, key, 0, selectedArmy ? selectedArmy.str : 0);
     let content;
     if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP) + ' 🪙)';
     else if (c.army) content = '⚔ <b>' + OW.UNITS[c.army.str].name + "</b> — сила " + c.army.str + (c.army.moved ? " (уже ходила)" : "");
@@ -463,6 +464,11 @@
           s.selected = key;
           refreshDeployControl();
           update(s);
+          // iOS can deliver pointer-capture release before the canvas has
+          // painted the new state. Queue a fresh paint after layout settles.
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (OW.state === s && OW.render && OW.render.redraw) OW.render.redraw();
+          }));
           return;
         }
         const sel = s.selected ? s.cells[s.selected] : null;

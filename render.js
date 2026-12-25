@@ -666,7 +666,7 @@
       drawPending = false;
       draw(t || 0);
       if (hasReadyPlayerUnits() && animationTimer === null) {
-        animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 50);
+        animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 100);
       }
     });
   }

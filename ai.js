@@ -58,7 +58,7 @@
       for (const nk of OW.moveRange(state, k, 3)) {
         const n = state.cells[nk];
         if (!n || n.owner === pid) continue;
-        const D = OW.defenseOf(state, nk, pid);
+        const D = OW.defenseOf(state, nk, pid, A);
         const culturalShare = n.oil ? 0 : OW.cultureShare(n, pid);
         const paladinDuel = OW.isPaladinDuel(A, n, pid);
         if (A <= D && !paladinDuel) continue; // paladin-vs-paladin duel is the explicit exception
@@ -154,7 +154,7 @@
           const margin = economy.income - economy.upkeep;
           const targetFront = OW.neighbors(state, nk).some((ek) => {
             const enemy = state.cells[ek];
-            return enemy && enemy.owner !== pid && sum > OW.defenseOf(state, ek, pid);
+            return enemy && enemy.owner !== pid && sum > OW.defenseOf(state, ek, pid, sum);
           });
           // A merge is worthwhile when it creates a real attack option or
           // when its extra recurring upkeep is comfortably affordable.
@@ -220,7 +220,7 @@
         const upkeepDelta = (armyUpkeep(next) - armyUpkeep(c.army.str)) * OW.cultureCostMultiplier(state, pid, c.key);
         const nearbyThreat = OW.neighbors(state, c.key).some((nk) => {
           const enemy = state.cells[nk];
-          return enemy && enemy.owner >= 0 && enemy.owner !== pid && OW.defenseOf(state, nk, pid) >= c.army.str;
+          return enemy && enemy.owner >= 0 && enemy.owner !== pid && OW.defenseOf(state, nk, pid, c.army.str) >= c.army.str;
         });
         const elite = next >= 3;
         const upkeepAffordable = margin >= upkeepDelta + (elite ? 3 : 1);
