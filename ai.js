@@ -60,7 +60,8 @@
         if (!n || n.owner === pid) continue;
         const D = OW.defenseOf(state, nk, pid);
         const culturalShare = n.oil ? 0 : OW.cultureShare(n, pid);
-        if (A <= D) continue; // only strictly stronger armies can capture, after cultural support rules
+        const paladinDuel = OW.isPaladinDuel(A, n, pid);
+        if (A <= D && !paladinDuel) continue; // paladin-vs-paladin duel is the explicit exception
         let score = 0;
         if (n.oil) score += 120;                       // oil is the key strategic resource
         if (n.owner === -1) score += 55;                // expand into neutral land
@@ -82,7 +83,7 @@
         if (style === "expansionist" && n.owner === -1) score += 20;
         if (style === "oil-seeker" && n.oil) score += 35;
         if (style === "tactician" && n.owner >= 0 && (D === 0 || A-D >= 2)) score += 14;
-        score += (A - D) * 4;       // prefer efficient attacks over bare ties
+        score += (paladinDuel ? 8 : (A - D) * 4); // paladin duel is a guaranteed capture
         score += Math.random() * 6;
         if (score > bestScore) { bestScore = score; best = { from: k, to: nk }; }
       }

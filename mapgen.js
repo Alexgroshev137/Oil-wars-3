@@ -193,12 +193,12 @@
         }
       }
     }
-    // More numerous, irregular lakes and long broken mountain chains.
-    // Their narrow channels leave several land corridors and peninsulas.
-    carve("water", 7, 17, true);
-    carve("cliff", 6, 20, true);
-    carve("water", 3, 10, false);
-    carve("cliff", 3, 11, false);
+    // Use shorter, more fragmented obstacle groups. The gaps between clusters
+    // create more traversable corridors and reduce enclosed valley pockets.
+    carve("water", 10, 8, true);
+    carve("cliff", 9, 9, true);
+    carve("water", 5, 5, false);
+    carve("cliff", 5, 5, false);
     return obstacles;
   }
 

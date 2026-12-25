@@ -363,8 +363,8 @@
   /* A paladin duel is the one deliberate exception to ordinary strength math:
      when a paladin attacks an enemy paladin, the attacker wins the duel. */
   OW.isPaladinDuel = function (attackerStrength, target, attackerOwner) {
-    return attackerStrength === 4 && !!target && target.owner >= 0 &&
-      target.owner !== attackerOwner && !!target.army && target.army.str === 4;
+    return attackerStrength === C().MAX_ARMY && !!target && target.owner >= 0 &&
+      target.owner !== attackerOwner && !!target.army && target.army.str === C().MAX_ARMY;
   };
 
   /* Battle prediction: normally A > D; in a paladin duel the attacker wins. */
@@ -552,7 +552,6 @@
     if (!Number.isInteger(strength) || strength < 1 || strength > C().MAX_ARMY) return { ok:false, msg:"Неизвестный тип войска" };
     if (c.tower) return { ok:false, msg:"На провинции с башней нельзя размещать войска" };
     const own = c.owner === pid;
-    let territoryChanged = false;
     if (own) {
       const total = strength + (c.army ? c.army.str : 0);
       if (total > C().MAX_ARMY) return { ok:false, msg:"Суммарная сила превысит 4" };
@@ -585,7 +584,6 @@
       const hadArmy = !!c.army, hadTower = !!c.tower;
       const oldName = defOwner >= 0 ? state.players[defOwner].name : "нейтралов";
       c.owner = pid;
-      territoryChanged = true;
       if (defOwner < 0 && !c.oil) c.culture = { [pid]: 100 };
       c.tower = false;
       // A unit deployed directly onto neutral/enemy land has already used
@@ -598,7 +596,7 @@
       }
     }
     OW.syncEconomies(state);
-    if (territoryChanged) OW.checkComponentArmySustainability(state);
+    // Connectivity changes are settled at the end of the active turn, not mid-turn.
     afterAction(state);
     return { ok:true };
   };
@@ -643,7 +641,6 @@
     recordUndo(state);
     // The action is spent only after the army actually changes position.
     // A failed attack leaves the army in place and keeps its move available.
-    let territoryChanged = false;
     if (to.owner === pid) {
       /* friendly province: move or merge */
       if (to.army) {
@@ -674,8 +671,7 @@
         const hadArmy = !!to.army;
         const remain = A;
         to.owner = pid;
-        territoryChanged = true;
-        if (defOwner < 0 && !to.oil) to.culture = { [pid]: 100 };
+          if (defOwner < 0 && !to.oil) to.culture = { [pid]: 100 };
         if (hadTower) to.tower = false;          // tower destroyed on capture
         to.army = remain > 0 ? { owner: pid, str: remain, moved: true } : null;
         from.army = null;
@@ -696,7 +692,7 @@
       }
     }
     OW.syncEconomies(state);
-    if (territoryChanged) OW.checkComponentArmySustainability(state);
+    // Connectivity changes are settled at the end of the active turn, not mid-turn.
     afterAction(state);
     return { ok: true };
   };
@@ -743,9 +739,9 @@
     };
   };
 
-  // After a conquest changes connectivity, immediately test every new component
-  // against its next scheduled income and upkeep. Do not credit income here: the
-  // regular round settlement will credit it exactly once.
+  // At turn end, test every component created by conquests against its next
+  // scheduled income and upkeep. Do not credit income here: regular settlement
+  // credits it exactly once.
   OW.checkComponentArmySustainability = function (state) {
     OW.syncEconomies(state);
     for (const p of state.players) {
@@ -809,6 +805,9 @@
         if (state.phase === "over") break;
         OW.aiTurn(state, pid);
       }
+      // AI actions are also a complete turn: resolve any newly isolated armies
+      // after all AI players have finished, before the human can act.
+      if (state.phase !== "over") OW.checkComponentArmySustainability(state);
       if (state.phase !== "over") state.phase = "player";
     }
     state.selected = null;
