@@ -220,8 +220,11 @@
           for (const n of OW.neighbors(state, k)) if (unseen.has(n)) { unseen.delete(n); stack.push(n); }
         }
         const anchor = keys.slice().sort()[0];
+        // Economic weight is the exact sum of current provincial income.
+        // Do not impose a minimum weight of one coin: that over-allocates
+        // treasury to tiny/low-culture enclaves when a state is split.
         const power = keys.reduce((v,k) => v + OW.provinceIncome(state.cells[k]), 0);
-        components.push({ anchor, keys, power: Math.max(1, power) });
+        components.push({ anchor, keys, power: Math.max(0, power) });
         for (const k of keys) newMap[k] = anchor;
       }
       if (!components.length) { player.gold = 0; continue; }
@@ -239,9 +242,14 @@
       const componentBalances = new Map(components.map(c => [c.anchor, 0]));
       let matchedOldBalance = false;
       const allocateWholeCoins = (amount, targets) => {
-        const totalPower = targets.reduce((sum,c) => sum + c.power, 0) || 1;
+        // Normally use summed economic income. If every target has zero
+        // income, fall back to province count so the treasury is still
+        // distributed deterministically and no coins disappear.
+        const hasEconomicPower = targets.some(c => c.power > 0);
+        const weight = comp => hasEconomicPower ? comp.power : comp.keys.length;
+        const totalPower = targets.reduce((sum,c) => sum + weight(c), 0) || 1;
         const shares = targets.map(comp => {
-          const exact = amount * comp.power / totalPower;
+          const exact = amount * weight(comp) / totalPower;
           const base = Math.floor(exact);
           return { comp, base, remainder: exact - base };
         });
@@ -730,7 +738,12 @@
       e.armyCost = armyBase * e.cultureMultiplier;
       e.upkeep = e.towerCost + e.armyCost;
       e.currentGold = Math.max(0, Math.floor(Number(state.economies[e.id]) || 0));
-      e.canMaintainArmy = e.currentGold + e.income + 1e-9 >= e.towerCost + e.armyCost;
+      // Solvency is checked against exact fractional income and upkeep,
+      // never against the rounded UI delta. A zero displayed change does not
+      // imply that the army is affordable.
+      e.availableForUpkeep = e.currentGold + e.income;
+      e.requiredUpkeep = e.towerCost + e.armyCost;
+      e.canMaintainArmy = e.availableForUpkeep + 1e-9 >= e.requiredUpkeep;
       e.effectiveUpkeep = e.canMaintainArmy ? e.upkeep : e.towerCost;
       e.operatingDelta = towardZero(e.income - e.effectiveUpkeep);
       e.resultingGold = Math.max(0, e.currentGold + e.operatingDelta);
@@ -755,7 +768,9 @@
           const cell = state.cells[k];
           if (cell.army) { lost += cell.army.str; cell.army = null; }
         }
-        if (lost) OW.log(state, "warn", p.name + ": территория не смогла содержать армию — все войска распущены. Башни сохранены.");
+        if (lost) OW.log(state, "warn", p.name + ": армия распущена на отдельной территории (" +
+          e.keys.length + " пров., казна " + e.currentGold + ", доход " + e.income.toFixed(2) +
+          ", содержание " + e.requiredUpkeep.toFixed(2) + "). Башни сохранены.");
       }
       state.economies[e.id] = e.resultingGold;
     }
