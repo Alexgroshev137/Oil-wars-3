@@ -764,13 +764,27 @@
     }
   };
 
-  OW.applyRoundEconomy = function (state, pid) {
+  // Credit this round's income once before AI planning so AI retains its normal
+  // purchasing budget. Upkeep is deliberately settled later, after all AI moves.
+  OW.creditRoundIncome = function (state, pid) {
+    OW.syncEconomies(state);
+    const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
+    for (const e of forecast.components) {
+      state.economies[e.id] = (Number(state.economies[e.id]) || 0) + e.income;
+    }
+    p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
+    return forecast.income;
+  };
+
+  OW.applyRoundEconomy = function (state, pid, incomeAlreadyCredited = false) {
     const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
     for (const e of forecast.components) {
       // The army is an all-or-nothing recurring expense. Towers are permanent:
       // their upkeep is paid first when possible, but unpaid towers remain.
-      const gold = e.resultingGold;
-      if (!e.canMaintainArmy) {
+      const availableGold = e.currentGold + (incomeAlreadyCredited ? 0 : e.creditedIncome);
+      const canMaintainArmy = availableGold + 1e-9 >= e.towerCost + e.armyCost;
+      const gold = Math.round((canMaintainArmy ? Math.max(0, availableGold - e.towerCost - e.armyCost) : Math.max(0, availableGold - e.towerCost)) * 1e8) / 1e8;
+      if (!canMaintainArmy) {
         let lost = 0;
         for (const k of e.keys) {
           const cell = state.cells[k];
@@ -831,17 +845,19 @@
     state.phase = "ai";
     if (state.phase !== "over") {
       state.round++;
-      // Settle every state's economy BEFORE any army receives its next move.
-      // Assimilation is part of the new round and therefore precedes income.
+      // Assimilation belongs to the new round and must precede its income.
       for (const k of state.cellList) OW.assimilateCell(state.cells[k]);
-      for (const p of state.players) {
-        if (!p.alive) continue;
-        OW.applyRoundEconomy(state, p.id);
-      }
-      // Only armies that survived the upkeep settlement become ready to move.
+      // Armies receive their move before the end-of-round upkeep settlement.
+      // This lets AI complete its actions; no player (human or AI) receives
+      // control of the next turn until every connected treasury is settled.
       for (const k of state.cellList) {
         const c = state.cells[k];
         if (c.army) c.army.moved = false;
+      }
+      // Credit the round's income once before AI planning, preserving its
+      // normal ability to recruit. Upkeep is withheld until after AI actions.
+      for (const p of state.players) {
+        if (p.alive) OW.creditRoundIncome(state, p.id);
       }
       OW.log(state, "info", "—— Раунд " + state.round + " ——");
       const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
@@ -849,10 +865,17 @@
         if (state.phase === "over") break;
         OW.aiTurn(state, pid);
       }
-      // AI actions are also a complete turn: resolve any newly isolated armies
-      // after all AI players have finished, before the human can act.
-      if (state.phase !== "over") OW.checkComponentArmySustainability(state);
-      // Revolts happen after all ordinary moves; new peasants stand still this turn.
+      // CRITICAL: settle economies AFTER all AI actions, because those actions
+      // may split or reconnect territories and redistribute their treasuries.
+      // Each component is charged once; unaffordable armies are removed here,
+      // before the human player receives control. Towers retain payment priority.
+      if (state.phase !== "over") {
+        for (const p of state.players) {
+          if (!p.alive) continue;
+          OW.applyRoundEconomy(state, p.id, true);
+        }
+      }
+      // Revolts happen after settlement; new peasants stand still this turn.
       if (state.phase !== "over") OW.resolveRevolts(state);
       if (state.phase !== "over") state.phase = "player";
     }

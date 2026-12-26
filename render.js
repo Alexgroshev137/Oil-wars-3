@@ -666,7 +666,7 @@
       drawPending = false;
       draw(t || 0);
       if (hasReadyPlayerUnits() && animationTimer === null) {
-        animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 100);
+        animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 1000 / 15);
       }
     });
   }
@@ -780,7 +780,7 @@
       return true;
     },
     setState() { R.bounds = null; fit(); requestDraw(); },
-    // Redraw on demand; a lightweight 20 fps loop runs only while player units can move.
+    // Redraw on demand; a lightweight 15 fps loop runs only while player units can move.
     redraw() { requestDraw(); },
     hexAt,
     getTerritoryEdges,
