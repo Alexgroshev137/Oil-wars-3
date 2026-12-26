@@ -1,6 +1,21 @@
 /* Oil Wars — UI: panels, overlays, input wiring, boot, PWA registration */
 (function () {
   const OW = globalThis.OW = globalThis.OW || {};
+
+  // Prevent browser/page zoom on iPad and desktop. The map canvas handles its
+  // own pinch and wheel zoom; other UI surfaces remain fixed-size.
+  const blockPageZoom = (event) => {
+    if (event.cancelable) event.preventDefault();
+  };
+  document.addEventListener("gesturestart", blockPageZoom, { passive: false, capture: true });
+  document.addEventListener("gesturechange", blockPageZoom, { passive: false, capture: true });
+  document.addEventListener("gestureend", blockPageZoom, { passive: false, capture: true });
+  document.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || event.metaKey) blockPageZoom(event);
+  }, { passive: false, capture: true });
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && ["+", "=", "-", "_", "0"].includes(event.key)) blockPageZoom(event);
+  }, true);
   const $ = (id) => document.getElementById(id);
   let els = {};
   let updateScheduled = false;

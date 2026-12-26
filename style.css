@@ -11,7 +11,7 @@
   --green: #22c55e;
   --red: #ef4444;
 }
-html, body { height: 100%; }
+html, body { height: 100%; touch-action: pan-x pan-y; overscroll-behavior: none; }
 body {
   /* Keep the iOS standalone status-bar safe area opaque and separate from the HUD. */
   padding-top: env(safe-area-inset-top, 0px);

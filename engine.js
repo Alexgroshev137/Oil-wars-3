@@ -847,33 +847,37 @@
       state.round++;
       // Assimilation belongs to the new round and must precede its income.
       for (const k of state.cellList) OW.assimilateCell(state.cells[k]);
-      // Armies receive their move before the end-of-round upkeep settlement.
-      // This lets AI complete its actions; no player (human or AI) receives
-      // control of the next turn until every connected treasury is settled.
+      // Reset movement flags for the new round. Each faction pays upkeep at
+      // the start of its own turn, immediately before taking actions.
       for (const k of state.cellList) {
         const c = state.cells[k];
         if (c.army) c.army.moved = false;
       }
-      // Credit the round's income once before AI planning, preserving its
-      // normal ability to recruit. Upkeep is withheld until after AI actions.
+      // Credit the round's income once before faction turns. Each faction's
+      // upkeep is then settled at its own turn boundary, before its actions.
       for (const p of state.players) {
         if (p.alive) OW.creditRoundIncome(state, p.id);
       }
       OW.log(state, "info", "—— Раунд " + state.round + " ——");
       const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
+      // Settle each AI's economy immediately BEFORE its own turn. An army must
+      // not capture territory and then be dissolved by the same round's upkeep;
+      // it gets the same sequence as the human: upkeep first, actions second.
+      // Re-sync before every AI because earlier AI turns may split/reconnect land.
       for (const pid of order) {
         if (state.phase === "over") break;
-        OW.aiTurn(state, pid);
+        const p = state.players[pid];
+        if (p && p.alive) OW.applyRoundEconomy(state, pid, true);
+        if (state.phase !== "over" && p && p.alive) OW.aiTurn(state, pid);
       }
-      // CRITICAL: settle economies AFTER all AI actions, because those actions
-      // may split or reconnect territories and redistribute their treasuries.
-      // Each component is charged once; unaffordable armies are removed here,
-      // before the human player receives control. Towers retain payment priority.
+      // The human player's upkeep is settled after all AI actions but before
+      // control is returned. Thus isolated human armies still dissolve before
+      // the human can move, while AI attackers are not removed after capturing.
       if (state.phase !== "over") {
         for (const p of state.players) {
-          if (!p.alive) continue;
-          OW.applyRoundEconomy(state, p.id, true);
+          if (p.alive && !p.isAI) OW.applyRoundEconomy(state, p.id, true);
         }
+        OW.syncEconomies(state);
       }
       // Revolts happen after settlement; new peasants stand still this turn.
       if (state.phase !== "over") OW.resolveRevolts(state);
