@@ -195,14 +195,40 @@
     }
     // Use shorter, more fragmented obstacle groups. The gaps between clusters
     // create more traversable corridors and reduce enclosed valley pockets.
-    carve("water", 10, 8, true);
-    carve("cliff", 9, 9, true);
-    carve("water", 5, 5, false);
-    carve("cliff", 5, 5, false);
+    // Keep obstacles visually connected but less likely to form a dominant
+    // natural fortress: fewer clusters, shorter ridges, and more intervening
+    // land bridges. The existing connectivity guard still protects the map.
+    carve("water", 8, 6, true);
+    carve("cliff", 8, 6, true);
+    carve("water", 4, 4, false);
+    carve("cliff", 4, 4, false);
     return obstacles;
   }
 
-  OW.genMap = function (seed) {
+  function countStartExitRoutes(cells, capital, maxDistance) {
+    let routes = 0;
+    for (const first of OW.hex.neighbors(capital.q, capital.r)) {
+      if (!cells[first.key]) continue;
+      const seen = new Set([first.key]), queue = [first.key];
+      let reachesOtherRegion = false;
+      for (let i = 0; i < queue.length && !reachesOtherRegion; i++) {
+        const key = queue[i], cell = cells[key];
+        if (cell.owner !== capital.owner) { reachesOtherRegion = true; break; }
+        const [q, r] = OW.hex.parseKey(key);
+        if (OW.hex.dist(q, r, capital.q, capital.r) >= maxDistance) continue;
+        for (const n of OW.hex.neighbors(q, r)) {
+          if (cells[n.key] && !seen.has(n.key) && OW.hex.dist(n.q, n.r, capital.q, capital.r) <= maxDistance) {
+            seen.add(n.key); queue.push(n.key);
+          }
+        }
+      }
+      if (reachesOtherRegion) routes++;
+    }
+    return routes;
+  }
+
+  OW.genMap = function (seed, attempt) {
+    attempt = attempt || 0;
     const rand = OW.mulberry32(seed);
     const R = OW.C.MAP_RADIUS;
     const cells = {};
@@ -247,8 +273,17 @@
     assignTerritories(rand, cells, cellList, capitals);
     carveNeutrals(rand, cells, cellList, capitals);
     const obstacles = carveObstacles(rand, cells, cellList, capitals, R);
+    // Evaluate each capital's local access before accepting the map. A start
+    // must have at least two distinct first-step land routes to another
+    // region within a short radius; otherwise regenerate the obstacle layout
+    // and territorial assignment from a deterministic alternate seed.
+    const weakStart = capitals.some(cap => countStartExitRoutes(cells, cap, 8) < 2);
+    if (weakStart && attempt < 8) {
+      const nextSeed = (seed + 0x9e3779b9) >>> 0;
+      return OW.genMap(nextSeed, attempt + 1);
+    }
     const playable = cellList.filter(k => !!cells[k]);
     const oils = placeOil(rand, cells, playable, capitals);
-    return { R, cells, cellList: playable, capitals, oils, obstacles };
+    return { R, cells, cellList: playable, capitals, oils, obstacles, seedUsed: seed, startAccessValidated: !weakStart };
   };
 })();

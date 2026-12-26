@@ -212,7 +212,7 @@
       '<div class="prow2"><span>Владелец</span><b>' + (owner ? '<span class="dot" style="background:' + owner.color + '"></span>' + esc(owner.name) : "Нейтральная территория") + "</b></div>" +
       '<div class="prow2"><span>Тип</span><b>' + (c.oil ? "🛢 Нефтяная провинция — доход " + OW.C.OIL_INCOME + " 🪙/раунд" : "Обычная провинция — доход " + OW.C.NORMAL_INCOME + " 🪙/раунд") + "</b></div>" +
       '<div class="prow2"><span>Содержимое</span><b>' + content + "</b></div>" +
-      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '<div class="prow2"><span>Доход владельца с провинции</span><b>' + Math.round(OW.provinceIncome(c)) + ' 🪙/ход</b></div></div>') +
+      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '<div class="prow2"><span>Доход владельца с провинции</span><b>' + Number(OW.provinceIncome(c)).toFixed(2).replace('.', ',') + ' 🪙/ход</b></div></div>') +
       '<div class="prow2"><span>Оборона</span><b>' + def + "</b></div>" +
       (owner && owner.id === 0 ? '<div class="prow2"><span>Казна этой связной территории</span><b>' + Math.floor(OW.goldAt(state, 0, key) + 1e-7) + ' 🪙</b></div>' : '');
 
@@ -398,6 +398,17 @@
       }
       return state.cellList.find(k => state.cells[k].owner === 0) || null;
     }
+    function clearDeployMode(state) {
+      deployMode = null;
+      deployStrength = 1;
+      if (state) state.deployMode = null;
+      if (OW.render && OW.render.deployCache) {
+        OW.render.deployCache.state = null;
+        OW.render.deployCache.mode = null;
+        OW.render.deployCache.targets = [];
+      }
+      refreshDeployControl();
+    }
     function refreshDeployControl() {
       els.deployUnitImg.src = "./" + unitFiles[deployStrength];
       els.deployUnitImg.alt = unitNames[deployStrength];
@@ -457,10 +468,7 @@
         if (!key) {
           // Tapping empty map space cancels either placement mode.
           if (deployMode !== null) {
-            deployMode = null;
-            deployStrength = 1;
-            s.deployMode = null;
-            refreshDeployControl();
+            clearDeployMode(s);
           }
           s.selected = null;
           s.hover = null;
@@ -476,11 +484,8 @@
           // Placement is a one-shot interaction for BOTH hiring and towers.
           // Any province tap consumes the placement attempt, even if invalid,
           // so the player can never become trapped in a placement menu.
-          deployMode = null;
-          deployStrength = 1;
-          s.deployMode = null;
+          clearDeployMode(s);
           s.selected = key;
-          refreshDeployControl();
           update(s);
           // iOS can deliver pointer-capture release before the canvas has
           // painted the new state. Queue a fresh paint after layout settles.

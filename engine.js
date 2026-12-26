@@ -549,7 +549,7 @@
      province if its defense is strictly lower than the recruited strength. */
   OW.canDeployAt = function(state, key, pid, strength) {
     const c = state.cells[key];
-    if (!c || c.tower) return false;
+    if (!c || (c.tower && c.owner === pid)) return false;
     if (c.owner === pid) {
       if (c.army && c.army.str + strength > C().MAX_ARMY) return false;
       return OW.canAffordAt(state, pid, key, OW.militaryCostAt(state, pid, key, OW.costToLevel(strength)));
@@ -565,8 +565,8 @@
     const c = state.cells[key];
     if (!c) return { ok:false, msg:"Нет такой провинции" };
     if (!Number.isInteger(strength) || strength < 1 || strength > C().MAX_ARMY) return { ok:false, msg:"Неизвестный тип войска" };
-    if (c.tower) return { ok:false, msg:"На провинции с башней нельзя размещать войска" };
     const own = c.owner === pid;
+    if (c.tower && own) return { ok:false, msg:"На своей провинции с башней нельзя размещать войска" };
     if (own) {
       const total = strength + (c.army ? c.army.str : 0);
       if (total > C().MAX_ARMY) return { ok:false, msg:"Суммарная сила превысит 4" };
