@@ -238,30 +238,32 @@
       }
       const componentBalances = new Map(components.map(c => [c.anchor, 0]));
       let matchedOldBalance = false;
+      const allocateWholeCoins = (amount, targets) => {
+        const totalPower = targets.reduce((sum,c) => sum + c.power, 0) || 1;
+        const shares = targets.map(comp => {
+          const exact = amount * comp.power / totalPower;
+          const base = Math.floor(exact);
+          return { comp, base, remainder: exact - base };
+        });
+        let left = amount - shares.reduce((sum,x) => sum + x.base, 0);
+        shares.sort((a,b) => b.remainder - a.remainder || String(a.comp.anchor).localeCompare(String(b.comp.anchor)));
+        for (let i = 0; i < shares.length && left > 0; i++, left--) shares[i].base++;
+        for (const x of shares) componentBalances.set(x.comp.anchor, componentBalances.get(x.comp.anchor) + x.base);
+      };
       for (const [oldId, destinationAnchors] of destinationsByOld.entries()) {
         const raw = oldFunds[pid + ':' + oldId];
         if (raw == null || !Number.isFinite(Number(raw))) continue;
         matchedOldBalance = true;
+        const amount = Math.max(0, Math.floor(Number(raw) + 1e-9));
         const targets = components.filter(c => destinationAnchors.has(c.anchor));
-        const totalPower = targets.reduce((sum,c) => sum + c.power, 0) || 1;
-        for (const comp of targets) {
-          componentBalances.set(comp.anchor, componentBalances.get(comp.anchor) + Number(raw) * comp.power / totalPower);
-        }
+        if (targets.length) allocateWholeCoins(amount, targets);
       }
-
-      // Migrate saves created by older builds where economyMap existed but the
-      // matching per-component treasury did not. Without this, every action
-      // could see a zero/invalid treasury even though player.gold was saved.
       if (!matchedOldBalance) {
         const fallback = Number(player.gold);
-        const seed = Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
-        const totalPower = components.reduce((sum,c) => sum + c.power, 0) || 1;
-        for (const comp of components) componentBalances.set(comp.anchor, seed * comp.power / totalPower);
+        const seed = Number.isFinite(fallback) && fallback > 0 ? Math.max(0, Math.floor(fallback + 1e-9)) : 0;
+        allocateWholeCoins(seed, components);
       }
-      for (const comp of components) {
-        const balance = componentBalances.get(comp.anchor);
-        newFunds[pid + ':' + comp.anchor] = Math.max(0, Math.round((Number.isFinite(balance) ? balance : 0) * 1e8) / 1e8);
-      }
+      for (const comp of components) newFunds[pid + ':' + comp.anchor] = Math.max(0, Math.floor(componentBalances.get(comp.anchor) || 0));
       player.gold = components.reduce((sum,c) => sum + newFunds[pid + ':' + c.anchor], 0);
     }
     state.economyMap = newMap;
@@ -290,7 +292,7 @@
     return 1 + (1 - titular);
   };
   OW.militaryCostAt = function(state, pid, key, baseCost) {
-    return Math.ceil(baseCost * OW.cultureCostMultiplier(state, pid, key) - 1e-9);
+    return Math.round(baseCost * OW.cultureCostMultiplier(state, pid, key));
   };
   OW.canAffordAt = function(state, pid, key, cost) {
     // Small epsilon handles binary floating-point residue at exact prices
@@ -300,7 +302,7 @@
   OW.changeGoldAt = function(state, pid, key, delta) {
     OW.syncEconomies(state);
     const anchor = state.economyMap[key]; if (!anchor) return;
-    const id = pid + ':' + anchor; const current = Number(state.economies[id]); state.economies[id] = Math.max(0, (Number.isFinite(current) ? current : 0) + delta);
+    const id = pid + ':' + anchor; const current = Number(state.economies[id]); state.economies[id] = Math.max(0, Math.floor((Number.isFinite(current) ? current : 0) + Math.round(delta) + 1e-9));
     state.players[pid].gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
   };
 
@@ -617,7 +619,7 @@
     if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
     const p = state.players[pid];
     const towerCost = OW.militaryCostAt(state, pid, key, C().TOWER_COST);
-    if (!OW.canAffordAt(state, pid, key, towerCost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + towerCost.toFixed(2) + " 🪙" };
+    if (!OW.canAffordAt(state, pid, key, towerCost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + towerCost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, key, -towerCost);
     c.tower = true;
@@ -715,92 +717,54 @@
       if (c.oil) { components[id].income += C().OIL_INCOME; components[id].oil++; }
       else { const share = projectAssimilation ? OW.projectedCultureShare(c) : OW.cultureShare(c, pid); components[id].income += C().NORMAL_INCOME * share; components[id].normal++; components[id].titularShare += share; }
     }
-    for (const e of Object.values(components)) {
-      // Oil-only components have no titular-culture denominator and use x1 upkeep.
+    const towardZero = value => value < 0 ? Math.ceil(value + 1e-9) : Math.floor(value + 1e-9);
+    const rows = Object.values(components).map(e => {
       e.cultureMultiplier = e.normal ? 1 + (1 - e.titularShare / e.normal) : 1;
+      let towerBase = 0, armyBase = 0;
       for (const k of e.keys) {
         const c = state.cells[k];
-        e.upkeep += ((c.army ? OW.UNITS[c.army.str].upkeep : 0) + (c.tower ? C().TOWER_UPKEEP : 0)) * e.cultureMultiplier;
+        if (c.tower) towerBase += C().TOWER_UPKEEP;
+        if (c.army) armyBase += OW.UNITS[c.army.str].upkeep;
       }
-    }
-    const rows = Object.values(components).map(e => {
-      const currentGold = Number(state.economies[e.id]) || 0;
-      const creditedIncome = e.income;
-      const beforeUpkeep = currentGold + creditedIncome;
-      const towerCost = e.keys.reduce((n,k) => n + (state.cells[k].tower ? C().TOWER_UPKEEP : 0), 0) * e.cultureMultiplier;
-      const armyCost = e.upkeep - towerCost;
-      const canMaintainArmy = beforeUpkeep + 1e-9 >= towerCost + armyCost;
-      const paidTowers = Math.min(beforeUpkeep, towerCost);
-      const resultingGold = Math.round((canMaintainArmy ? Math.max(0, beforeUpkeep - towerCost - armyCost) : Math.max(0, beforeUpkeep - towerCost)) * 1e8) / 1e8;
-      // operatingDelta describes the economy before emergency army dissolution.
-      // resultingGold describes the actual treasury left after unaffordable armies are removed.
-      return { ...e, currentGold, creditedIncome, towerCost, armyCost, paidTowers, canMaintainArmy, resultingGold, delta: resultingGold - currentGold, operatingDelta: creditedIncome - e.upkeep, deficit: Math.max(0, e.upkeep - beforeUpkeep) };
+      e.towerCost = towerBase * e.cultureMultiplier;
+      e.armyCost = armyBase * e.cultureMultiplier;
+      e.upkeep = e.towerCost + e.armyCost;
+      e.currentGold = Math.max(0, Math.floor(Number(state.economies[e.id]) || 0));
+      e.canMaintainArmy = e.currentGold + e.income + 1e-9 >= e.towerCost + e.armyCost;
+      e.effectiveUpkeep = e.canMaintainArmy ? e.upkeep : e.towerCost;
+      e.operatingDelta = towardZero(e.income - e.effectiveUpkeep);
+      e.resultingGold = Math.max(0, e.currentGold + e.operatingDelta);
+      e.delta = e.resultingGold - e.currentGold;
+      e.deficit = Math.max(0, e.towerCost + e.armyCost - (e.currentGold + e.income));
+      return e;
     });
     return {
       components: rows,
-      income: rows.reduce((n,e) => n + e.creditedIncome, 0),
+      income: rows.reduce((n,e) => n + e.income, 0),
       upkeep: rows.reduce((n,e) => n + e.upkeep, 0),
       delta: rows.reduce((n,e) => n + e.delta, 0)
     };
   };
 
-  // At turn end, test every component created by conquests against its next
-  // scheduled income and upkeep. Do not credit income here: regular settlement
-  // credits it exactly once.
-  OW.checkComponentArmySustainability = function (state) {
-    OW.syncEconomies(state);
-    for (const p of state.players) {
-      if (!p.alive) continue;
-      const forecast = OW.economyForecast(state, p.id, true);
-      for (const e of forecast.components) {
-        if (e.canMaintainArmy) continue;
+  OW.applyRoundEconomy = function (state, pid) {
+    const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
+    for (const e of forecast.components) {
+      if (!e.canMaintainArmy) {
         let lost = 0;
         for (const k of e.keys) {
           const cell = state.cells[k];
           if (cell.army) { lost += cell.army.str; cell.army = null; }
         }
-        if (lost) OW.log(state, "warn", p.name + ": изолированная территория не может содержать армию — войска уничтожены немедленно. Башни сохранены.");
+        if (lost) OW.log(state, "warn", p.name + ": территория не смогла содержать армию — все войска распущены. Башни сохранены.");
       }
-    }
-  };
-
-  // Credit this round's income once before AI planning so AI retains its normal
-  // purchasing budget. Upkeep is deliberately settled later, after all AI moves.
-  OW.creditRoundIncome = function (state, pid) {
-    OW.syncEconomies(state);
-    const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
-    for (const e of forecast.components) {
-      state.economies[e.id] = (Number(state.economies[e.id]) || 0) + e.income;
-    }
-    p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
-    return forecast.income;
-  };
-
-  OW.applyRoundEconomy = function (state, pid, incomeAlreadyCredited = false) {
-    const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
-    for (const e of forecast.components) {
-      // The army is an all-or-nothing recurring expense. Towers are permanent:
-      // their upkeep is paid first when possible, but unpaid towers remain.
-      const availableGold = e.currentGold + (incomeAlreadyCredited ? 0 : e.creditedIncome);
-      const canMaintainArmy = availableGold + 1e-9 >= e.towerCost + e.armyCost;
-      const gold = Math.round((canMaintainArmy ? Math.max(0, availableGold - e.towerCost - e.armyCost) : Math.max(0, availableGold - e.towerCost)) * 1e8) / 1e8;
-      if (!canMaintainArmy) {
-        let lost = 0;
-        for (const k of e.keys) {
-          const cell = state.cells[k];
-          if (cell.army) { lost += cell.army.str; cell.army = null; }
-        }
-        if (lost) OW.log(state, "warn", p.name + ": территория не смогла содержать армию — все войска уничтожены. Башни сохранены.");
-      }
-      state.economies[e.id] = gold;
+      state.economies[e.id] = e.resultingGold;
     }
     p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
     p.lastEconomy = { income: forecast.income, upkeep: forecast.upkeep };
     return p.lastEconomy;
   };
 
-
-  /* Independent cultural revolts: each empty foreign province rolls once per round.
+    /* Independent cultural revolts: each empty foreign province rolls once per round.
      A successful rebel peasant is marked moved so it cannot act until its next turn. */
   OW.REVOLT_BASE_CHANCE = 0.05;
   OW.REVOLT_CULTURE_THRESHOLD = 50;
@@ -853,11 +817,8 @@
         const c = state.cells[k];
         if (c.army) c.army.moved = false;
       }
-      // Credit the round's income once before faction turns. Each faction's
-      // upkeep is then settled at its own turn boundary, before its actions.
-      for (const p of state.players) {
-        if (p.alive) OW.creditRoundIncome(state, p.id);
-      }
+      // Each faction receives income and pays upkeep together immediately
+      // before its own actions, using the same calculation.
       OW.log(state, "info", "—— Раунд " + state.round + " ——");
       const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
       // Settle each AI's economy immediately BEFORE its own turn. An army must
@@ -867,15 +828,14 @@
       for (const pid of order) {
         if (state.phase === "over") break;
         const p = state.players[pid];
-        if (p && p.alive) OW.applyRoundEconomy(state, pid, true);
+        if (p && p.alive) OW.applyRoundEconomy(state, pid);
         if (state.phase !== "over" && p && p.alive) OW.aiTurn(state, pid);
       }
-      // The human player's upkeep is settled after all AI actions but before
-      // control is returned. Thus isolated human armies still dissolve before
-      // the human can move, while AI attackers are not removed after capturing.
+      // The human player's income and upkeep are settled immediately before
+      // control is returned, using the same calculation as every AI faction.
       if (state.phase !== "over") {
         for (const p of state.players) {
-          if (p.alive && !p.isAI) OW.applyRoundEconomy(state, p.id, true);
+          if (p.alive && !p.isAI) OW.applyRoundEconomy(state, p.id);
         }
         OW.syncEconomies(state);
       }

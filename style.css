@@ -254,3 +254,11 @@ body {
   .culture-chip { padding: 5px 6px; font-size: 13px; }
   .top-new-game { flex-basis: 34px; width: 34px; height: 34px; }
 }
+
+/* Prevent iOS Safari double-tap page zoom. The map canvas owns its gestures. */
+html, body, #app, #main, #sidebar, button, .panel {
+  touch-action: manipulation;
+}
+#map {
+  touch-action: none;
+}

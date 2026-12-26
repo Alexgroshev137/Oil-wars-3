@@ -10,6 +10,9 @@
   document.addEventListener("gesturestart", blockPageZoom, { passive: false, capture: true });
   document.addEventListener("gesturechange", blockPageZoom, { passive: false, capture: true });
   document.addEventListener("gestureend", blockPageZoom, { passive: false, capture: true });
+  // Safari double-tap smart zoom is separate from pinch gestures.
+  // Suppress it globally; the map keeps its own pointer-based pinch zoom.
+  document.addEventListener("dblclick", blockPageZoom, { passive: false, capture: true });
   document.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey) blockPageZoom(event);
   }, { passive: false, capture: true });
@@ -183,7 +186,7 @@
     // displayed treasury balance exactly.
     // Show the real operating result (income minus upkeep), even when an
     // unaffordable army will be dissolved before the next turn begins.
-    const shownDelta = Math.floor((component ? component.operatingDelta : 0) + 1e-7);
+    const shownDelta = component ? component.delta : 0;
     netEl.textContent = (shownDelta >= 0 ? "+" : "") + shownDelta;
     netEl.className = shownDelta >= 0 ? "pos" : "neg";
   }
