@@ -466,3 +466,10 @@ Oil Wars 3 v1.6.15
 - During unit placement, logistics zone boundaries are shown only while the placement mode is active; target badges display the actual rounded coin surcharge (`+N`) after cultural pricing.
 - Capital defense now also supports adjacent friendly provinces with strength 1, using the same neighboring-support rule as armies and towers. Cultural penetration and the existing defense precedence remain in effect.
 - Existing army/tower upkeep and income calculations are unchanged.
+
+
+## v1.7.3
+- Replaced the capital sprite with the newly prepared, taller and more ceremonial castle artwork.
+- Increased the capital's on-board drawing size by approximately 30% and raised its visual position.
+- Centered the castle on the exact horizontal center of its hex; the sprite's transparent canvas is horizontally balanced.
+- Kept the existing capital placement, logistics, defense, economy, and gameplay rules unchanged.

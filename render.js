@@ -199,15 +199,18 @@
     const faction = ownerColor || "#d7dce2";
     const sprite = R.sprites.capital;
     if (sprite && sprite.complete && sprite.naturalWidth) {
-      const w = s * 1.22, h = s * 1.12;
-      ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = s*.09; ctx.shadowOffsetY = s*.04;
-      ctx.drawImage(sprite,x-w/2,y-h*.72,w,h);
+      // The new capital artwork is tall and already centered on its transparent canvas.
+      // Anchor it slightly above the hex center, but keep its horizontal center exact.
+      const w = s * 1.32, h = s * 1.25;
+      const top = y - h * .88;
+      ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = s*.10; ctx.shadowOffsetY = s*.04;
+      ctx.drawImage(sprite,x-w/2,top,w,h);
       ctx.shadowColor="transparent"; ctx.shadowBlur=0; ctx.shadowOffsetY=0;
       // A small owner-coloured pennant keeps the capital identifiable by faction.
       ctx.strokeStyle="#30393c"; ctx.lineWidth=Math.max(1,s*.025);
-      ctx.beginPath(); ctx.moveTo(x+w*.28,y-h*.57); ctx.lineTo(x+w*.28,y-h*.86); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x+w*.28,top+h*.31); ctx.lineTo(x+w*.28,top+h*.08); ctx.stroke();
       ctx.fillStyle=faction; ctx.strokeStyle="#f1e4bf"; ctx.lineWidth=Math.max(.7,s*.012);
-      ctx.beginPath(); ctx.moveTo(x+w*.29,y-h*.85); ctx.lineTo(x+w*.53,y-h*.79); ctx.lineTo(x+w*.29,y-h*.71); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x+w*.29,top+h*.09); ctx.lineTo(x+w*.53,top+h*.14); ctx.lineTo(x+w*.29,top+h*.20); ctx.closePath(); ctx.fill(); ctx.stroke();
     } else {
       ctx.fillStyle="rgba(8,15,20,.28)"; ctx.beginPath(); ctx.ellipse(x,y+s*.23,s*.34,s*.13,0,0,Math.PI*2); ctx.fill();
       const w=s*.19,h=s*.31; ctx.fillStyle="#c5c9c4"; ctx.strokeStyle="#3d494b"; ctx.lineWidth=Math.max(1.2,s*.028);
@@ -628,7 +631,7 @@
       const owner = c.owner >= 0 ? state.players[c.owner] : null;
       if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
       if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
-      if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x-s*.18, sp.y-s*.12, s*.78, owner.color);
+      if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x, sp.y+s*.02, s, owner.color);
       if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
     }
 
