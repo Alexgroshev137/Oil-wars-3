@@ -396,13 +396,20 @@
         const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key));
         let chosen = null;
         if (candidates.length) {
+          // A founded capital survives even if its territory later shrinks to
+          // one or two provinces. Only a merge may consolidate capitals.
           candidates.sort((a,b) => {
             const pa = oldPower.get(String(oldMap[a.key])) || 0;
             const pb = oldPower.get(String(oldMap[b.key])) || 0;
             return pb-pa || String(a.key).localeCompare(String(b.key));
           });
           chosen = candidates[0].key;
-        } else chosen = geographicCenterKey(state,keys);
+        } else if (keys.length >= 3) {
+          // A newly isolated component, or a component whose capital was
+          // captured/destroyed, founds a replacement only at 3+ provinces.
+          // One- and two-province components remain partisan and capital-less.
+          chosen = geographicCenterKey(state,keys);
+        }
         if (chosen) next.push({owner:pid,key:chosen});
       }
     }
@@ -546,9 +553,11 @@
       const c = map.cells[cap.key];
       c.army = { owner: slot, str: 1, moved: false };
     }
-    // Place a capital in the geographic center of every initially separate
-    // territory. During later wartime splits no automatic capital is created.
+    // Initial territories of 3+ provinces receive a capital. One- and
+    // two-province isolated starts are partisan and operate without logistics
+    // distance surcharge. A founded capital is retained if its territory shrinks.
     for (const p of players) for (const keys of territoryComponents(state,p.id)) {
+      if (keys.length < 3) continue;
       const key = geographicCenterKey(state,keys); if (key) state.capitals.push({owner:p.id,key});
     }
     // one extra peasant somewhere in each realm (not on the capital)
