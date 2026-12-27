@@ -193,6 +193,18 @@
     ctx.restore();
   }
 
+
+  function drawCapital(ctx, x, y, s, ownerColor) {
+    ctx.save(); const faction=ownerColor||"#d7dce2";
+    ctx.fillStyle="rgba(8,15,20,.28)"; ctx.beginPath(); ctx.ellipse(x,y+s*.23,s*.34,s*.13,0,0,Math.PI*2); ctx.fill();
+    const w=s*.19,h=s*.31; ctx.fillStyle="#c5c9c4"; ctx.strokeStyle="#3d494b"; ctx.lineWidth=Math.max(1.2,s*.028);
+    ctx.fillRect(x-w,y-h*.15,w*2,h*.95); ctx.strokeRect(x-w,y-h*.15,w*2,h*.95);
+    for(let i=-1;i<=1;i++){ctx.fillStyle="#e0e1d8";ctx.fillRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);ctx.strokeRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);}
+    ctx.fillStyle="#4b5555";ctx.fillRect(x-s*.045,y+s*.05,s*.09,s*.2);
+    ctx.strokeStyle="#30393c";ctx.beginPath();ctx.moveTo(x+w*.8,y-h*.5);ctx.lineTo(x+w*.8,y-h*.98);ctx.stroke();
+    ctx.fillStyle=faction;ctx.beginPath();ctx.moveTo(x+w*.82,y-h*.96);ctx.lineTo(x+w*1.65,y-h*.78);ctx.lineTo(x+w*.82,y-h*.62);ctx.closePath();ctx.fill();ctx.restore();
+  }
+
   function drawUnitIcon(ctx, str, x, y, r) {
     ctx.save();
     ctx.strokeStyle = "#0b1020";
@@ -573,6 +585,7 @@
       const owner = c.owner >= 0 ? state.players[c.owner] : null;
       if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
       if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
+      if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x-s*.18, sp.y-s*.12, s*.78, owner.color);
       if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
     }
 
@@ -602,8 +615,10 @@
       for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
         ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
-        ctx.strokeStyle = c.owner === 0 ? "#4ade80" : "#fbbf24";
-        ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+        const d=OW.capitalDistanceAt(state,0,k), band=d<=5?0:Math.ceil((d-5)/5);
+        const colors=["#42a65a","#a4b64a","#d6a044","#c66a36","#774a3d","#292929"];
+        ctx.strokeStyle = colors[Math.min(5,band)];
+        ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.98; ctx.stroke(); ctx.globalAlpha = 1;
       }
     }
 

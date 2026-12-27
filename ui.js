@@ -204,7 +204,9 @@
     const selectedArmy = state.selected && state.cells[state.selected] && state.cells[state.selected].army;
     const def = OW.defenseOf(state, key, 0, selectedArmy ? selectedArmy.str : 0);
     let content;
-    if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP) + ' 🪙)';
+    const isCapital = (state.capitals || []).some(x => x.owner === c.owner && x.key === key);
+    if (isCapital) content = '🏰 <b>Столица</b> (собственная оборона: сила 1)';
+    else if (c.tower) content = '🗼 <b>Оборонительная башня</b> (защищает соседние ваши провинции: сила ' + OW.C.TOWER_DEFENSE + ', базовое содержание 1 🪙/раунд; с культурным коэффициентом — ' + OW.militaryCostAt(state, c.owner, c.key, OW.C.TOWER_UPKEEP) + ' 🪙)';
     else if (c.army) content = '⚔ <b>' + OW.UNITS[c.army.str].name + "</b> — сила " + c.army.str + (c.army.moved ? " (уже ходила)" : "");
     else content = "Пусто";
     body.innerHTML =
@@ -414,8 +416,8 @@
       els.deployUnitImg.alt = unitNames[deployStrength];
       const state = OW.state, key = pricingKey();
       const unitBase = OW.costToLevel(deployStrength);
-      const unitCost = state && key ? OW.militaryCostAt(state, 0, key, unitBase) : unitBase;
-      const towerCost = state && key ? OW.militaryCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
+      const unitCost = state && key ? OW.recruitmentCostAt(state, 0, key, unitBase) : unitBase;
+      const towerCost = state && key ? OW.recruitmentCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
       els.deployUnitName.textContent = unitCost + " 🪙";
       els.deployUnit.classList.toggle("active", deployMode !== null && deployMode !== "tower");
       els.deployTower.classList.toggle("active", deployMode === "tower");

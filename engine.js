@@ -135,6 +135,7 @@
         // Repair legacy saves whose faction names no longer match their assigned colors.
         player.name = OW.factionNameForColor(player.color, index);
       });
+      ensureCapitalRecords(st);
       return st;
     } catch (e) { return null; }
   };
@@ -302,6 +303,53 @@
   OW.militaryCostAt = function(state, pid, key, baseCost) {
     return Math.round(baseCost * OW.cultureCostMultiplier(state, pid, key));
   };
+  // Recruitment/build logistics use straight-line axial hex distance to the
+  // nearest active capital. Existing upkeep deliberately remains unchanged.
+  OW.capitalDistanceAt = function(state, pid, key) {
+    const cell = state.cells[key];
+    const caps = (state.capitals || []).filter(x => x.owner === pid && state.cells[x.key] && state.cells[x.key].owner === pid);
+    if (!cell || !caps.length) return 0;
+    return Math.min(...caps.map(x => { const c=state.cells[x.key]; return OW.hex.dist(cell.q,cell.r,c.q,c.r); }));
+  };
+  OW.logisticsMultiplierAt = function(state, pid, key) {
+    const d = OW.capitalDistanceAt(state,pid,key);
+    return 1 + (d <= 5 ? 0 : Math.ceil((d-5)/5)*0.10);
+  };
+  OW.recruitmentCostAt = function(state, pid, key, baseCost) {
+    return Math.round(baseCost * OW.cultureCostMultiplier(state,pid,key) * OW.logisticsMultiplierAt(state,pid,key));
+  };
+  function territoryComponents(state,pid) {
+    const unseen=new Set(state.cellList.filter(k=>state.cells[k].owner===pid)), out=[];
+    while(unseen.size){ const first=unseen.values().next().value, q=[first], keys=[]; unseen.delete(first);
+      while(q.length){ const k=q.pop(); keys.push(k); for(const nk of OW.neighbors(state,k)){ if(unseen.has(nk)){unseen.delete(nk);q.push(nk);} } }
+      out.push(keys);
+    } return out;
+  }
+  function geographicCenterKey(state,keys) {
+    if(!keys.length) return null;
+    const center=keys.reduce((a,k)=>({q:a.q+state.cells[k].q,r:a.r+state.cells[k].r}),{q:0,r:0}); center.q/=keys.length; center.r/=keys.length;
+    return keys.reduce((best,k)=>{const c=state.cells[k],d=(c.q-center.q)**2+(c.r-center.r)**2; return !best||d<best.d?{key:k,d}:best;},null).key;
+  }
+  function ensureCapitalRecords(state) {
+    if(!Array.isArray(state.capitals)) state.capitals=[];
+    for(const p of state.players){
+      if(state.capitals.some(x=>x.owner===p.id)) continue;
+      const comps=territoryComponents(state,p.id);
+      for(const keys of comps){const key=geographicCenterKey(state,keys); if(key) state.capitals.push({owner:p.id,key});}
+    }
+  }
+  function relocateLostCapital(state, oldOwner) {
+    if(oldOwner<0) return;
+    const lost=(state.capitals||[]).some(x=>x.owner===oldOwner && state.cells[x.key] && state.cells[x.key].owner!==oldOwner);
+    if(!lost) return;
+    state.capitals=state.capitals.filter(x=>!(x.owner===oldOwner && state.cells[x.key] && state.cells[x.key].owner!==oldOwner));
+    const comps=territoryComponents(state,oldOwner); if(!comps.length) return;
+    const hasCapital=keys=>state.capitals.some(x=>x.owner===oldOwner && keys.includes(x.key));
+    const uncapitalized=comps.filter(keys=>!hasCapital(keys)); if(!uncapitalized.length) return;
+    const score=keys=>keys.reduce((n,k)=>n+OW.provinceIncome(state.cells[k]),0);
+    uncapitalized.sort((a,b)=>score(b)-score(a)||b.length-a.length);
+    const key=geographicCenterKey(state,uncapitalized[0]); if(key) {state.capitals.push({owner:oldOwner,key}); OW.log(state,'info',state.players[oldOwner].name+': столица перенесена в наиболее развитую территорию.');}
+  }
   OW.canAffordAt = function(state, pid, key, cost) {
     // Small epsilon handles binary floating-point residue at exact prices
     // (for example 9.999999999999998 for a 10-coin peasant).
@@ -358,6 +406,7 @@
     if (!c) return 0;
     const garrison = c.army ? c.army.str : 0;
     const ownTower = c.tower ? C().TOWER_DEFENSE : 0;
+    const ownCapital = (state.capitals || []).some(x => x.owner === c.owner && x.key === key) ? 1 : 0;
     let support = 0;
     const culturallyPenetrated = attackerPid != null && OW.hasCulturalPenetration(state, key, attackerPid);
     if (!culturallyPenetrated && c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
@@ -372,7 +421,7 @@
         support = Math.max(support, strength);
       }
     }
-    return Math.max(garrison, ownTower, support);
+    return Math.max(garrison, ownTower, ownCapital, support);
   };
 
   /* A paladin duel is the one deliberate exception to ordinary strength math:
@@ -403,7 +452,7 @@
     const state = {
       version: 1, seed, round: 1, phase: "player",
       R: map.R, cells: map.cells, cellList: map.cellList, obstacles: map.obstacles || [],
-      players, selected: null, hover: null,
+      players, capitals: [], selected: null, hover: null,
       winner: null, endReason: null, dominationContinued: false, dominationPromptAsked: false, log: [], undoHistory: [],
     };
     // shuffle which empire gets which whole territory
@@ -424,6 +473,11 @@
       const slot = ownerMap[cap.owner];
       const c = map.cells[cap.key];
       c.army = { owner: slot, str: 1, moved: false };
+    }
+    // Place a capital in the geographic center of every initially separate
+    // territory. During later wartime splits no automatic capital is created.
+    for (const p of players) for (const keys of territoryComponents(state,p.id)) {
+      const key = geographicCenterKey(state,keys); if (key) state.capitals.push({owner:p.id,key});
     }
     // one extra peasant somewhere in each realm (not on the capital)
     for (let i = 0; i < players.length; i++) {
@@ -527,14 +581,14 @@
     const p = state.players[pid];
     if (c.army) {
       if (c.army.str >= C().MAX_ARMY) return { ok: false, msg: "Армия уже максимального уровня (Рыцарь, сила 4)" };
-      const cost = OW.militaryCostAt(state, pid, key, OW.costToLevel(c.army.str + 1));
+      const cost = OW.recruitmentCostAt(state, pid, key, OW.costToLevel(c.army.str + 1));
       if (!OW.canAffordAt(state, pid, key, cost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + cost + " 🪙" };
       recordUndo(state);
       OW.changeGoldAt(state, pid, key, -cost);
       c.army.str++;
       OW.log(state, "ok", p.name + ": армия усилена до «" + OW.UNITS[c.army.str].name + "» (сила " + c.army.str + ", −" + cost + " 🪙)");
     } else {
-      const cost = OW.militaryCostAt(state, pid, key, OW.costToLevel(1));
+      const cost = OW.recruitmentCostAt(state, pid, key, OW.costToLevel(1));
       if (!OW.canAffordAt(state, pid, key, cost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + cost + " 🪙" };
       recordUndo(state);
       OW.changeGoldAt(state, pid, key, -cost);
@@ -552,13 +606,13 @@
     if (!c || (c.tower && c.owner === pid)) return false;
     if (c.owner === pid) {
       if (c.army && c.army.str + strength > C().MAX_ARMY) return false;
-      return OW.canAffordAt(state, pid, key, OW.militaryCostAt(state, pid, key, OW.costToLevel(strength)));
+      return OW.canAffordAt(state, pid, key, OW.recruitmentCostAt(state, pid, key, OW.costToLevel(strength)));
     }
     const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
     if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
     const paladinDuel = OW.isPaladinDuel(strength, c, pid);
     if (strength <= OW.defenseOf(state, key, pid, strength) && !paladinDuel) return false;
-    return adjacentOwn.some(nk => OW.canAffordAt(state, pid, nk, OW.militaryCostAt(state, pid, nk, OW.costToLevel(strength))));
+    return adjacentOwn.some(nk => OW.canAffordAt(state, pid, nk, Math.round(OW.costToLevel(strength) * OW.cultureCostMultiplier(state,pid,nk) * OW.logisticsMultiplierAt(state,pid,key))));
   };
   OW.actions.deployUnit = function (state, key, pid, strength) {
     if (pid == null) pid = 0;
@@ -579,8 +633,8 @@
     }
     const baseCost = OW.costToLevel(strength);
     // Enemy/neutral capture is funded by a connected friendly province next to it.
-    const fundingKey = own ? key : OW.neighbors(state, key).find(nk => state.cells[nk].owner === pid && OW.canAffordAt(state, pid, nk, OW.militaryCostAt(state, pid, nk, baseCost)));
-    const cost = fundingKey ? OW.militaryCostAt(state, pid, fundingKey, baseCost) : baseCost;
+    const fundingKey = own ? key : OW.neighbors(state, key).find(nk => state.cells[nk].owner === pid && OW.canAffordAt(state, pid, nk, OW.recruitmentCostAt(state, pid, nk, baseCost)));
+    const cost = fundingKey ? Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey) * OW.logisticsMultiplierAt(state,pid,key)) : baseCost;
     if (!fundingKey) return { ok:false, msg:"В казне соседней территории недостаточно золота: нужно " + cost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, fundingKey, -cost);
@@ -599,6 +653,7 @@
       const hadArmy = !!c.army, hadTower = !!c.tower;
       const oldName = defOwner >= 0 ? state.players[defOwner].name : "нейтралов";
       c.owner = pid;
+      relocateLostCapital(state, defOwner);
       if (defOwner < 0 && !c.oil) c.culture = { [pid]: 100 };
       c.tower = false;
       // A unit deployed directly onto neutral/enemy land has already used
@@ -626,7 +681,7 @@
     if (c.tower) return { ok: false, msg: "Башня здесь уже построена" };
     if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
     const p = state.players[pid];
-    const towerCost = OW.militaryCostAt(state, pid, key, C().TOWER_COST);
+    const towerCost = OW.recruitmentCostAt(state, pid, key, C().TOWER_COST);
     if (!OW.canAffordAt(state, pid, key, towerCost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + towerCost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, key, -towerCost);
@@ -686,6 +741,7 @@
         const hadArmy = !!to.army;
         const remain = A;
         to.owner = pid;
+        relocateLostCapital(state, defOwner);
           if (defOwner < 0 && !to.oil) to.culture = { [pid]: 100 };
         if (hadTower) to.tower = false;          // tower destroyed on capture
         to.army = remain > 0 ? { owner: pid, str: remain, moved: true } : null;
