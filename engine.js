@@ -318,6 +318,26 @@
   OW.recruitmentCostAt = function(state, pid, key, baseCost) {
     return Math.round(baseCost * OW.cultureCostMultiplier(state,pid,key) * OW.logisticsMultiplierAt(state,pid,key));
   };
+  // Exact recruitment quote. For a hostile/neutral target, the adjacent
+  // friendly province funds the purchase, while logistics are measured to
+  // the target cell. Surcharge is the difference from the culture-adjusted
+  // price before logistics, after the game's normal integer rounding.
+  OW.recruitmentQuoteAt = function(state, pid, key, baseCost) {
+    const cell = state.cells[key];
+    if (!cell) return null;
+    const fundingKeys = cell.owner === pid ? [key] :
+      OW.neighbors(state,key).filter(nk => state.cells[nk] && state.cells[nk].owner === pid);
+    for (const fundingKey of fundingKeys) {
+      const cultureBase = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey));
+      const total = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey) * OW.logisticsMultiplierAt(state,pid,key));
+      if (OW.canAffordAt(state,pid,fundingKey,total)) return { fundingKey, base: cultureBase, cost: total, surcharge: Math.max(0,total-cultureBase) };
+    }
+    const fundingKey = fundingKeys[0];
+    if (!fundingKey) return { fundingKey:null, base:baseCost, cost:baseCost, surcharge:0 };
+    const cultureBase = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey));
+    const total = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey) * OW.logisticsMultiplierAt(state,pid,key));
+    return { fundingKey, base:cultureBase, cost:total, surcharge:Math.max(0,total-cultureBase) };
+  };
   function territoryComponents(state,pid) {
     const unseen=new Set(state.cellList.filter(k=>state.cells[k].owner===pid)), out=[];
     while(unseen.size){ const first=unseen.values().next().value, q=[first], keys=[]; unseen.delete(first);
@@ -417,7 +437,12 @@
         // non-paladin support (including towers) keeps the ordinary rules.
         if (attackerStrength === C().MAX_ARMY && nc.army &&
             nc.army.str === C().MAX_ARMY && nc.army.owner !== attackerPid) continue;
-        const strength = nc.tower ? C().TOWER_DEFENSE : (nc.army ? nc.army.str : 0);
+        const isNeighborCapital = (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === nk);
+        const strength = Math.max(
+          nc.tower ? C().TOWER_DEFENSE : 0,
+          nc.army ? nc.army.str : 0,
+          isNeighborCapital ? 1 : 0
+        );
         support = Math.max(support, strength);
       }
     }
@@ -606,13 +631,14 @@
     if (!c || (c.tower && c.owner === pid)) return false;
     if (c.owner === pid) {
       if (c.army && c.army.str + strength > C().MAX_ARMY) return false;
-      return OW.canAffordAt(state, pid, key, OW.recruitmentCostAt(state, pid, key, OW.costToLevel(strength)));
+    } else {
+      const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
+      if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
+      const paladinDuel = OW.isPaladinDuel(strength, c, pid);
+      if (strength <= OW.defenseOf(state, key, pid, strength) && !paladinDuel) return false;
     }
-    const adjacentOwn = OW.neighbors(state, key).filter(nk => state.cells[nk].owner === pid);
-    if (!adjacentOwn.length || c.army && c.army.owner === pid) return false;
-    const paladinDuel = OW.isPaladinDuel(strength, c, pid);
-    if (strength <= OW.defenseOf(state, key, pid, strength) && !paladinDuel) return false;
-    return adjacentOwn.some(nk => OW.canAffordAt(state, pid, nk, Math.round(OW.costToLevel(strength) * OW.cultureCostMultiplier(state,pid,nk) * OW.logisticsMultiplierAt(state,pid,key))));
+    const quote = OW.recruitmentQuoteAt(state,pid,key,OW.costToLevel(strength));
+    return !!quote && !!quote.fundingKey && OW.canAffordAt(state,pid,quote.fundingKey,quote.cost);
   };
   OW.actions.deployUnit = function (state, key, pid, strength) {
     if (pid == null) pid = 0;
@@ -632,10 +658,11 @@
       if (strength <= defense && !paladinDuel) return { ok:false, msg:"Силы недостаточно: сила юнита " + strength + ", оборона " + defense };
     }
     const baseCost = OW.costToLevel(strength);
-    // Enemy/neutral capture is funded by a connected friendly province next to it.
-    const fundingKey = own ? key : OW.neighbors(state, key).find(nk => state.cells[nk].owner === pid && OW.canAffordAt(state, pid, nk, OW.recruitmentCostAt(state, pid, nk, baseCost)));
-    const cost = fundingKey ? Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey) * OW.logisticsMultiplierAt(state,pid,key)) : baseCost;
-    if (!fundingKey) return { ok:false, msg:"В казне соседней территории недостаточно золота: нужно " + cost + " 🪙" };
+    // Enemy/neutral capture is funded by an adjacent connected friendly province.
+    const quote = OW.recruitmentQuoteAt(state,pid,key,baseCost);
+    const fundingKey = quote && quote.fundingKey;
+    const cost = quote ? quote.cost : baseCost;
+    if (!fundingKey || !OW.canAffordAt(state,pid,fundingKey,cost)) return { ok:false, msg:"В казне соседней территории недостаточно золота: нужно " + cost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, fundingKey, -cost);
     if (own) {

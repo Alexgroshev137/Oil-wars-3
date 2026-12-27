@@ -195,14 +195,29 @@
 
 
   function drawCapital(ctx, x, y, s, ownerColor) {
-    ctx.save(); const faction=ownerColor||"#d7dce2";
-    ctx.fillStyle="rgba(8,15,20,.28)"; ctx.beginPath(); ctx.ellipse(x,y+s*.23,s*.34,s*.13,0,0,Math.PI*2); ctx.fill();
-    const w=s*.19,h=s*.31; ctx.fillStyle="#c5c9c4"; ctx.strokeStyle="#3d494b"; ctx.lineWidth=Math.max(1.2,s*.028);
-    ctx.fillRect(x-w,y-h*.15,w*2,h*.95); ctx.strokeRect(x-w,y-h*.15,w*2,h*.95);
-    for(let i=-1;i<=1;i++){ctx.fillStyle="#e0e1d8";ctx.fillRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);ctx.strokeRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);}
-    ctx.fillStyle="#4b5555";ctx.fillRect(x-s*.045,y+s*.05,s*.09,s*.2);
-    ctx.strokeStyle="#30393c";ctx.beginPath();ctx.moveTo(x+w*.8,y-h*.5);ctx.lineTo(x+w*.8,y-h*.98);ctx.stroke();
-    ctx.fillStyle=faction;ctx.beginPath();ctx.moveTo(x+w*.82,y-h*.96);ctx.lineTo(x+w*1.65,y-h*.78);ctx.lineTo(x+w*.82,y-h*.62);ctx.closePath();ctx.fill();ctx.restore();
+    ctx.save();
+    const faction = ownerColor || "#d7dce2";
+    const sprite = R.sprites.capital;
+    if (sprite && sprite.complete && sprite.naturalWidth) {
+      const w = s * 1.22, h = s * 1.12;
+      ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = s*.09; ctx.shadowOffsetY = s*.04;
+      ctx.drawImage(sprite,x-w/2,y-h*.72,w,h);
+      ctx.shadowColor="transparent"; ctx.shadowBlur=0; ctx.shadowOffsetY=0;
+      // A small owner-coloured pennant keeps the capital identifiable by faction.
+      ctx.strokeStyle="#30393c"; ctx.lineWidth=Math.max(1,s*.025);
+      ctx.beginPath(); ctx.moveTo(x+w*.28,y-h*.57); ctx.lineTo(x+w*.28,y-h*.86); ctx.stroke();
+      ctx.fillStyle=faction; ctx.strokeStyle="#f1e4bf"; ctx.lineWidth=Math.max(.7,s*.012);
+      ctx.beginPath(); ctx.moveTo(x+w*.29,y-h*.85); ctx.lineTo(x+w*.53,y-h*.79); ctx.lineTo(x+w*.29,y-h*.71); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillStyle="rgba(8,15,20,.28)"; ctx.beginPath(); ctx.ellipse(x,y+s*.23,s*.34,s*.13,0,0,Math.PI*2); ctx.fill();
+      const w=s*.19,h=s*.31; ctx.fillStyle="#c5c9c4"; ctx.strokeStyle="#3d494b"; ctx.lineWidth=Math.max(1.2,s*.028);
+      ctx.fillRect(x-w,y-h*.15,w*2,h*.95); ctx.strokeRect(x-w,y-h*.15,w*2,h*.95);
+      for(let i=-1;i<=1;i++){ctx.fillStyle="#e0e1d8";ctx.fillRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);ctx.strokeRect(x+i*w*.72-w*.25,y-h*.48,w*.5,h*.38);}
+      ctx.fillStyle="#4b5555";ctx.fillRect(x-s*.045,y+s*.05,s*.09,s*.2);
+      ctx.strokeStyle="#30393c";ctx.beginPath();ctx.moveTo(x+w*.8,y-h*.5);ctx.lineTo(x+w*.8,y-h*.98);ctx.stroke();
+      ctx.fillStyle=faction;ctx.beginPath();ctx.moveTo(x+w*.82,y-h*.96);ctx.lineTo(x+w*1.65,y-h*.78);ctx.lineTo(x+w*.82,y-h*.62);ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawUnitIcon(ctx, str, x, y, r) {
@@ -490,6 +505,34 @@
     }
   }
 
+  function logisticsBand(distance) { return distance <= 5 ? 0 : Math.ceil((distance - 5) / 5); }
+  function logisticsColor(band) {
+    const hue = Math.max(0, 120 - band * 17);
+    const light = band >= 8 ? Math.max(12, 42 - (band - 8) * 2) : 48;
+    return "hsl(" + hue + ", 62%, " + light + "%)";
+  }
+  function drawLogisticsZones(ctx, state, capitals, s) {
+    const capPoints = capitals.map(cap => state.cells[cap.key]).filter(Boolean);
+    if (!capPoints.length) return;
+    const distAt = cell => Math.min(...capPoints.map(cap => OW.hex.dist(cell.q,cell.r,cap.q,cap.r)));
+    const edgePairs = [[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]];
+    const dirs = OW.hex.DIRS;
+    ctx.save(); ctx.lineWidth=Math.max(1,s*.018); ctx.strokeStyle="rgba(24,30,35,.48)";
+    for (const key of state.cellList) {
+      const cell=state.cells[key], d=distAt(cell), band=logisticsBand(d);
+      if (band===0 || d%5!==0) continue;
+      const p=OW.hex.pixel(cell.q,cell.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y), corners=OW.hex.corners(sp.x,sp.y,s);
+      for(let i=0;i<6;i++) {
+        const dir=dirs[i], nk=OW.hex.key(cell.q+dir[0],cell.r+dir[1]), other=state.cells[nk];
+        const od=other?distAt(other):d+1, ob=logisticsBand(od);
+        if(ob>=band) continue;
+        const pair=edgePairs[i];
+        ctx.beginPath();ctx.moveTo(corners[pair[0]].x,corners[pair[0]].y);ctx.lineTo(corners[pair[1]].x,corners[pair[1]].y);ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function draw(t) {
     const ctx = R.ctx;
     const state = OW.state;
@@ -604,21 +647,31 @@
       }
     }
 
-    // Recruitment placement highlights: owned provinces, plus adjacent hostile/neutral
-    // cells that the selected unit can capture with its strength.
+    // Recruitment placement highlights. Zone boundaries are visible only
+    // while choosing a unit; each target badge shows the real rounded coin
+    // surcharge after cultural pricing, not a percentage the player must work out.
     if (state.deployMode && state.deployMode !== "tower" && state.phase === "player") {
+      const capitals=(state.capitals||[]).filter(cap=>cap.owner===0 && state.cells[cap.key] && state.cells[cap.key].owner===0);
+      drawLogisticsZones(ctx,state,capitals,s);
       const cache = R.deployCache;
       if (cache.state !== state || cache.mode !== state.deployMode) {
         cache.state = state; cache.mode = state.deployMode;
         cache.targets = state.cellList.filter(k => OW.canDeployAt(state, k, 0, state.deployMode));
       }
+      const baseCost=OW.costToLevel(state.deployMode);
       for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
-        ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
-        const d=OW.capitalDistanceAt(state,0,k), band=d<=5?0:Math.ceil((d-5)/5);
-        const colors=["#42a65a","#a4b64a","#d6a044","#c66a36","#774a3d","#292929"];
-        ctx.strokeStyle = colors[Math.min(5,band)];
-        ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.98; ctx.stroke(); ctx.globalAlpha = 1;
+        const quote=OW.recruitmentQuoteAt(state,0,k,baseCost);
+        const band=logisticsBand(OW.capitalDistanceAt(state,0,k));
+        const radius=s*.39;
+        ctx.beginPath();ctx.arc(sp.x,sp.y,radius,0,Math.PI*2);
+        ctx.fillStyle=logisticsColor(band);ctx.globalAlpha=.96;ctx.fill();
+        ctx.strokeStyle="rgba(255,255,255,.92)";ctx.lineWidth=Math.max(1.2,s*.035);ctx.stroke();ctx.globalAlpha=1;
+        const label=quote && quote.surcharge>0 ? "+"+quote.surcharge : "0";
+        ctx.fillStyle="#ffffff";ctx.textAlign="center";ctx.textBaseline="middle";
+        ctx.font="800 "+Math.max(7,Math.min(s*.24,s*.64/Math.max(2,label.length)))+"px system-ui, sans-serif";
+        ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=Math.max(1,s*.025);
+        ctx.fillText(label,sp.x,sp.y+s*.01);ctx.shadowBlur=0;
       }
     }
 
@@ -770,7 +823,10 @@
     init(canvas, hooks) {
       R.canvas = canvas;
       R.ctx = canvas.getContext("2d");
-      if (typeof Image !== "undefined") ["peasant","spearman","knight","paladin"].forEach((name,i)=>{ const im=new Image(); im.onload=requestDraw; im.src="./"+name+".png"; R.sprites[i+1]=im; });
+      if (typeof Image !== "undefined") {
+        ["peasant","spearman","knight","paladin"].forEach((name,i)=>{ const im=new Image(); im.onload=requestDraw; im.src="./"+name+".png"; R.sprites[i+1]=im; });
+        const capitalImage=new Image(); capitalImage.onload=requestDraw; capitalImage.src="./capital.png"; R.sprites.capital=capitalImage;
+      }
       R.hooks = hooks || {};
       bind();
       resize();

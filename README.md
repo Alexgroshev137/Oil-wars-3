@@ -458,3 +458,11 @@ Oil Wars 3 v1.6.15
 - Стоимость найма войск и строительства башен учитывает геометрическое расстояние до ближайшей столицы: до 5 гексов без надбавки, затем +10% за каждые следующие 5 гексов. Культурный коэффициент сохранён.
 - Содержание армии и башен не изменено.
 - В режиме размещения юнитов цвет обводки кружка показывает логистическую надбавку; недоступные по цене клетки не подсвечиваются.
+
+
+## v1.7.2
+- Added the illustrated capital castle artwork (`capital.png`) to the release package.
+- Continued recruitment and tower-building logistics surcharge without a cap: +10 percentage points for every additional 5 hexes beyond distance 5.
+- During unit placement, logistics zone boundaries are shown only while the placement mode is active; target badges display the actual rounded coin surcharge (`+N`) after cultural pricing.
+- Capital defense now also supports adjacent friendly provinces with strength 1, using the same neighboring-support rule as armies and towers. Cultural penetration and the existing defense precedence remain in effect.
+- Existing army/tower upkeep and income calculations are unchanged.
