@@ -515,19 +515,25 @@
     return "hsl(" + hue + ", 62%, " + light + "%)";
   }
   function drawLogisticsZones(ctx, state, capitals, s) {
-    const capPoints = capitals.map(cap => state.cells[cap.key]).filter(Boolean);
-    if (!capPoints.length) return;
-    const distAt = cell => Math.min(...capPoints.map(cap => OW.hex.dist(cell.q,cell.r,cap.q,cap.r)));
+    const owner = capitals[0] && capitals[0].owner;
+    if (owner == null) return;
+    const distAt = cell => {
+      if (cell.owner === owner) return OW.capitalDistanceAt(state, owner, cell.key);
+      if (OW.neighbors(state,cell.key).some(nk => state.cells[nk] && state.cells[nk].owner === owner)) return OW.capitalDistanceAt(state, owner, cell.key);
+      return Infinity;
+    };
     const edgePairs = [[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]];
     const dirs = OW.hex.DIRS;
     ctx.save(); ctx.lineWidth=Math.max(1,s*.018); ctx.strokeStyle="rgba(24,30,35,.48)";
     for (const key of state.cellList) {
-      const cell=state.cells[key], d=distAt(cell), band=logisticsBand(d);
+      const cell=state.cells[key], d=distAt(cell);
+      if (!Number.isFinite(d)) continue;
+      const band=logisticsBand(d);
       if (band===0 || d%5!==0) continue;
       const p=OW.hex.pixel(cell.q,cell.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y), corners=OW.hex.corners(sp.x,sp.y,s);
       for(let i=0;i<6;i++) {
         const dir=dirs[i], nk=OW.hex.key(cell.q+dir[0],cell.r+dir[1]), other=state.cells[nk];
-        const od=other?distAt(other):d+1, ob=logisticsBand(od);
+        const od=other?distAt(other):Infinity, ob=Number.isFinite(od)?logisticsBand(od):Infinity;
         if(ob>=band) continue;
         const pair=edgePairs[i];
         ctx.beginPath();ctx.moveTo(corners[pair[0]].x,corners[pair[0]].y);ctx.lineTo(corners[pair[1]].x,corners[pair[1]].y);ctx.stroke();

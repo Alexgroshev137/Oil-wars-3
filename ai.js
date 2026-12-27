@@ -196,7 +196,7 @@
         .filter((c) => !c.tower && !c.army && isBorder(c))
         .sort((a, b) => (b.oil ? 1 : 0) - (a.oil ? 1 : 0));
       for (const c of cands) {
-        const towerCost = OW.recruitmentCostAt(state, pid, c.key, OW.C.TOWER_COST);
+        const towerCost = OW.militaryCostAt(state, pid, c.key, OW.C.TOWER_COST);
         if (OW.goldAt(state, pid, c.key) >= towerCost + 20) { OW.actions.buildTower(state, c.key, pid); break; }
       }
     }

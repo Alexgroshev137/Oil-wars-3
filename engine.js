@@ -207,6 +207,7 @@
     // Migrate old 3.18 saves: original owner culture is the best available baseline.
     for (const k of state.cellList) OW.ensureCulture(state.cells[k]);
     const oldMap = state.economyMap && typeof state.economyMap === "object" ? state.economyMap : {};
+    const oldCaps = Array.isArray(state.capitals) ? state.capitals.map(x => ({...x})) : [];
     const oldFunds = state.economies && typeof state.economies === "object" ? state.economies : {};
     const newMap = {}, newFunds = {};
     for (const player of state.players) {
@@ -277,6 +278,8 @@
     }
     state.economyMap = newMap;
     state.economies = newFunds;
+    reconcileCapitals(state, oldMap, oldCaps);
+    state._logisticsDistanceCache = {};
   };
   OW.goldAt = function(state, pid, key) {
     OW.syncEconomies(state);
@@ -303,13 +306,40 @@
   OW.militaryCostAt = function(state, pid, key, baseCost) {
     return Math.round(baseCost * OW.cultureCostMultiplier(state, pid, key));
   };
-  // Recruitment/build logistics use straight-line axial hex distance to the
-  // nearest active capital. Existing upkeep deliberately remains unchanged.
+  // Recruitment logistics follow the shortest route through the player's own
+  // connected territory. Enemy/neutral cells are never route segments.
+  // For a hostile/neutral placement cell, measure to each adjacent own cell
+  // and add the final one-cell deployment step; this naturally selects the
+  // nearest capital when a single hostile cell separates two friendly regions.
   OW.capitalDistanceAt = function(state, pid, key) {
-    const cell = state.cells[key];
-    const caps = (state.capitals || []).filter(x => x.owner === pid && state.cells[x.key] && state.cells[x.key].owner === pid);
-    if (!cell || !caps.length) return 0;
-    return Math.min(...caps.map(x => { const c=state.cells[x.key]; return OW.hex.dist(cell.q,cell.r,c.q,c.r); }));
+    const target = state.cells[key];
+    if (!target) return 0;
+    if (!state._logisticsDistanceCache) state._logisticsDistanceCache = {};
+    let field = state._logisticsDistanceCache[pid];
+    if (!field) {
+      field = new Map();
+      const queue = [];
+      for (const cap of (state.capitals || [])) {
+        if (cap.owner !== pid || !state.cells[cap.key] || state.cells[cap.key].owner !== pid || field.has(cap.key)) continue;
+        field.set(cap.key,0); queue.push(cap.key);
+      }
+      for (let head=0; head<queue.length; head++) {
+        const here=queue[head], d=field.get(here);
+        for (const nk of OW.neighbors(state,here)) {
+          const c=state.cells[nk];
+          if (!c || c.owner !== pid || field.has(nk)) continue;
+          field.set(nk,d+1); queue.push(nk);
+        }
+      }
+      state._logisticsDistanceCache[pid]=field;
+    }
+    if (target.owner === pid) return field.has(key) ? field.get(key) : 0;
+    let best=Infinity;
+    for (const nk of OW.neighbors(state,key)) {
+      const c=state.cells[nk];
+      if (c && c.owner===pid && field.has(nk)) best=Math.min(best,field.get(nk)+1);
+    }
+    return Number.isFinite(best) ? best : 0;
   };
   OW.logisticsMultiplierAt = function(state, pid, key) {
     const d = OW.capitalDistanceAt(state,pid,key);
@@ -350,25 +380,42 @@
     const center=keys.reduce((a,k)=>({q:a.q+state.cells[k].q,r:a.r+state.cells[k].r}),{q:0,r:0}); center.q/=keys.length; center.r/=keys.length;
     return keys.reduce((best,k)=>{const c=state.cells[k],d=(c.q-center.q)**2+(c.r-center.r)**2; return !best||d<best.d?{key:k,d}:best;},null).key;
   }
+  function reconcileCapitals(state, oldMap, oldCaps) {
+    if (!Array.isArray(state.capitals)) state.capitals = [];
+    const next = [];
+    for (const player of state.players) {
+      const pid = player.id;
+      const comps = territoryComponents(state,pid);
+      const oldPower = new Map();
+      for (const k of state.cellList) {
+        const c = state.cells[k], oldId = oldMap && oldMap[k];
+        if (c && c.owner === pid && oldId != null) oldPower.set(String(oldId),(oldPower.get(String(oldId))||0)+OW.provinceIncome(c));
+      }
+      for (const keys of comps) {
+        const keySet = new Set(keys);
+        const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key));
+        let chosen = null;
+        if (candidates.length) {
+          candidates.sort((a,b) => {
+            const pa = oldPower.get(String(oldMap[a.key])) || 0;
+            const pb = oldPower.get(String(oldMap[b.key])) || 0;
+            return pb-pa || String(a.key).localeCompare(String(b.key));
+          });
+          chosen = candidates[0].key;
+        } else chosen = geographicCenterKey(state,keys);
+        if (chosen) next.push({owner:pid,key:chosen});
+      }
+    }
+    state.capitals = next;
+  }
+
   function ensureCapitalRecords(state) {
     if(!Array.isArray(state.capitals)) state.capitals=[];
-    for(const p of state.players){
-      if(state.capitals.some(x=>x.owner===p.id)) continue;
-      const comps=territoryComponents(state,p.id);
-      for(const keys of comps){const key=geographicCenterKey(state,keys); if(key) state.capitals.push({owner:p.id,key});}
-    }
+    reconcileCapitals(state, state.economyMap || {}, state.capitals);
+
   }
   function relocateLostCapital(state, oldOwner) {
-    if(oldOwner<0) return;
-    const lost=(state.capitals||[]).some(x=>x.owner===oldOwner && state.cells[x.key] && state.cells[x.key].owner!==oldOwner);
-    if(!lost) return;
-    state.capitals=state.capitals.filter(x=>!(x.owner===oldOwner && state.cells[x.key] && state.cells[x.key].owner!==oldOwner));
-    const comps=territoryComponents(state,oldOwner); if(!comps.length) return;
-    const hasCapital=keys=>state.capitals.some(x=>x.owner===oldOwner && keys.includes(x.key));
-    const uncapitalized=comps.filter(keys=>!hasCapital(keys)); if(!uncapitalized.length) return;
-    const score=keys=>keys.reduce((n,k)=>n+OW.provinceIncome(state.cells[k]),0);
-    uncapitalized.sort((a,b)=>score(b)-score(a)||b.length-a.length);
-    const key=geographicCenterKey(state,uncapitalized[0]); if(key) {state.capitals.push({owner:oldOwner,key}); OW.log(state,'info',state.players[oldOwner].name+': столица перенесена в наиболее развитую территорию.');}
+    // Capital reconciliation is performed by syncEconomies after ownership changes.
   }
   OW.canAffordAt = function(state, pid, key, cost) {
     // Small epsilon handles binary floating-point residue at exact prices
@@ -708,7 +755,7 @@
     if (c.tower) return { ok: false, msg: "Башня здесь уже построена" };
     if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
     const p = state.players[pid];
-    const towerCost = OW.recruitmentCostAt(state, pid, key, C().TOWER_COST);
+    const towerCost = OW.militaryCostAt(state, pid, key, C().TOWER_COST);
     if (!OW.canAffordAt(state, pid, key, towerCost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + towerCost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, key, -towerCost);

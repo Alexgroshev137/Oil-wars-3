@@ -417,7 +417,7 @@
       const state = OW.state, key = pricingKey();
       const unitBase = OW.costToLevel(deployStrength);
       const unitCost = state && key ? OW.recruitmentCostAt(state, 0, key, unitBase) : unitBase;
-      const towerCost = state && key ? OW.recruitmentCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
+      const towerCost = state && key ? OW.militaryCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
       els.deployUnitName.textContent = unitCost + " 🪙";
       els.deployUnit.classList.toggle("active", deployMode !== null && deployMode !== "tower");
       els.deployTower.classList.toggle("active", deployMode === "tower");
