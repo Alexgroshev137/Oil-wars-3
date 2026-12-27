@@ -201,8 +201,8 @@
     if (sprite && sprite.complete && sprite.naturalWidth) {
       // The new capital artwork is tall and already centered on its transparent canvas.
       // Anchor it slightly above the hex center, but keep its horizontal center exact.
-      const w = s * 1.32, h = s * 1.25;
-      const top = y - h * .88;
+      const w = s * 1.34, h = s * 1.50;
+      const top = y - s * 1.10;
       ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = s*.10; ctx.shadowOffsetY = s*.04;
       ctx.drawImage(sprite,x-w/2,top,w,h);
       ctx.shadowColor="transparent"; ctx.shadowBlur=0; ctx.shadowOffsetY=0;
@@ -602,6 +602,20 @@
     // Draw only the outer borders of each connected state component.
     drawTerritoryBorders(ctx, state, s);
 
+    // Place symbols above the border layer so outlines never obscure units or structures.
+    for (const k of state.cellList) {
+      const c = state.cells[k];
+      const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      const owner = c.owner >= 0 ? state.players[c.owner] : null;
+      if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
+      if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
+      if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x, sp.y+s*.02, s, owner.color);
+      if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
+    }
+
+
+    // Culture markers are drawn last, in front of capitals and other large pieces.
     // Culture markers: segmented by foreign cultures; size follows total foreign share.
     for (const k of state.cellList) {
       const c = state.cells[k];
@@ -621,18 +635,6 @@
         ctx.fillStyle = state.players[Number(id)] ? state.players[Number(id)].color : '#999'; ctx.fill(); angle += sweep;
       }
       ctx.restore();
-    }
-
-    // Place symbols above the border layer so outlines never obscure units or structures.
-    for (const k of state.cellList) {
-      const c = state.cells[k];
-      const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
-      const sp = toScreen(p.x, p.y);
-      const owner = c.owner >= 0 ? state.players[c.owner] : null;
-      if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
-      if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
-      if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x, sp.y+s*.02, s, owner.color);
-      if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
     }
 
     // Tower placement is restricted to owned, non-oil, empty provinces.

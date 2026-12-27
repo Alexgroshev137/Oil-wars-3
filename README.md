@@ -473,3 +473,11 @@ Oil Wars 3 v1.6.15
 - Increased the capital's on-board drawing size by approximately 30% and raised its visual position.
 - Centered the castle on the exact horizontal center of its hex; the sprite's transparent canvas is horizontally balanced.
 - Kept the existing capital placement, logistics, defense, economy, and gameplay rules unchanged.
+
+
+## v1.7.4
+- Reworked the capital artwork into a taller, more vertical palace composition.
+- Extended the castle downward into the lower portion of the hex while keeping the top edge at the previous level.
+- Increased the displayed height without shifting the horizontal center.
+- Moved minority-culture markers to the foreground render layer so their circles remain visible in front of the palace artwork.
+- No changes to capital ownership, defense, logistics, or economy rules.
