@@ -456,7 +456,7 @@
     // Capitals may only occupy ordinary provinces. Prefer the non-oil cell
     // closest to the component's geographic center; an all-oil component
     // remains capital-less rather than placing a capital on an oil field.
-    const candidates=keys.filter(k=>state.cells[k] && !state.cells[k].oil);
+    const candidates=keys.filter(k=>state.cells[k] && !state.cells[k].oil && !state.cells[k].tower);
     if(!candidates.length) return null;
     const center=keys.reduce((a,k)=>({q:a.q+state.cells[k].q,r:a.r+state.cells[k].r}),{q:0,r:0}); center.q/=keys.length; center.r/=keys.length;
     return candidates.reduce((best,k)=>{const c=state.cells[k],d=(c.q-center.q)**2+(c.r-center.r)**2; return !best||d<best.d?{key:k,d}:best;},null).key;
@@ -474,7 +474,7 @@
       }
       for (const keys of comps) {
         const keySet = new Set(keys);
-        const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key) && state.cells[cap.key] && !state.cells[cap.key].oil);
+        const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key) && state.cells[cap.key] && !state.cells[cap.key].oil && !state.cells[cap.key].tower);
         let chosen = null;
         if (candidates.length) {
           // A founded capital survives even if its territory later shrinks to
@@ -846,6 +846,7 @@
     if (!c) return { ok: false, msg: "Нет такой провинции" };
     if (c.owner !== pid) return { ok: false, msg: "Это не ваша провинция" };
     if (c.oil) return { ok: false, msg: "На нефтяных провинциях строить башни нельзя" };
+    if ((state.capitals || []).some(cap => cap.owner === pid && cap.key === key)) return { ok: false, msg: "На месте столицы нельзя строить башню" };
     if (c.tower) return { ok: false, msg: "Башня здесь уже построена" };
     if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
     const p = state.players[pid];
