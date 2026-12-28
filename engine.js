@@ -410,13 +410,15 @@
   };
   OW.recruitmentCostAt = function(state,pid,key,baseCost,fundingKey) {
     const sourceKey=fundingKey || key;
-    return Math.round(baseCost*OW.logisticsMultiplierFromFundingAt(state,pid,key,sourceKey));
+    const culture=OW.cultureCostMultiplier(state,pid,sourceKey);
+    const logistics=OW.logisticsMultiplierFromFundingAt(state,pid,key,sourceKey);
+    return Math.round(baseCost*culture*logistics);
   };
-  // Tower pricing is deliberately unchanged by this recruitment-only revision.
+  // Tower construction uses the same cultural and capital-distance multipliers as recruitment.
   OW.towerCostAt = function(state,pid,key) {
-    const distance=OW.capitalDistanceFromFundingAt(state,pid,key,key);
-    const logistics=1+(distance<=5?0:Math.ceil((distance-5)/5)*0.10);
-    return Math.round(C().TOWER_COST*OW.cultureCostMultiplier(state,pid,key)*logistics);
+    const culture=OW.cultureCostMultiplier(state,pid,key);
+    const logistics=OW.logisticsMultiplierFromFundingAt(state,pid,key,key);
+    return Math.round(C().TOWER_COST*culture*logistics);
   };
   // Exact recruitment quote. For hostile/neutral targets, evaluate each
   // adjacent connected treasury independently and choose the cheapest
@@ -431,11 +433,13 @@
     const quotes=[];
     for(const fundingKey of fundingKeys){
       const logistics=OW.logisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
-      const total=Math.round(baseCost*logistics);
+      const culture=OW.cultureCostMultiplier(state,pid,fundingKey);
+      const total=Math.round(baseCost*culture*logistics);
       const anchor=state.economyMap && state.economyMap[fundingKey];
       const gold=anchor==null?0:Number(state.economies && state.economies[pid+':'+anchor])||0;
       quotes.push({fundingKey,base:baseCost,cost:total,surcharge:Math.max(0,total-baseCost),
-        multiplier:logistics,affordable:gold+1e-7>=total});
+        multiplier:culture*logistics,cultureMultiplier:culture,logisticsMultiplier:logistics,
+        affordable:gold+1e-7>=total});
     }
     const affordable=quotes.filter(q=>q.affordable).sort((a,b)=>a.cost-b.cost || String(a.fundingKey).localeCompare(String(b.fundingKey)));
     return affordable[0] || quotes.sort((a,b)=>a.cost-b.cost || String(a.fundingKey).localeCompare(String(b.fundingKey)))[0];
@@ -959,7 +963,9 @@
       // imply that the army is affordable.
       e.availableForUpkeep = e.currentGold + e.income;
       e.requiredUpkeep = e.towerCost + e.armyCost;
-      e.canMaintainArmy = e.availableForUpkeep + 1e-9 >= e.requiredUpkeep;
+      // Towers alone do not trigger army dissolution. They remain in place
+      // even when their upkeep temporarily consumes all available income.
+      e.canMaintainArmy = armyBase <= 0 || e.availableForUpkeep + 1e-9 >= e.requiredUpkeep;
       e.effectiveUpkeep = e.canMaintainArmy ? e.upkeep : e.towerCost;
       e.operatingDelta = towardZero(e.income - e.effectiveUpkeep);
       e.resultingGold = Math.max(0, e.currentGold + e.operatingDelta);
@@ -988,7 +994,10 @@
           e.keys.length + " пров., казна " + e.currentGold + ", доход " + e.income.toFixed(2) +
           ", содержание " + e.requiredUpkeep.toFixed(2) + "). Башни сохранены.");
       }
-      state.economies[e.id] = e.resultingGold;
+      // Insolvency is terminal for the current army: do not project a positive
+      // balance from the upkeep saved by dissolving it. Clear this treasury;
+      // normal income starts accumulating on the following round.
+      state.economies[e.id] = e.canMaintainArmy ? e.resultingGold : 0;
     }
     p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
     p.lastEconomy = { income: forecast.income, upkeep: forecast.upkeep };

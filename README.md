@@ -553,3 +553,11 @@ Oil Wars 3 v1.6.15
 - Recruitment no longer applies the cultural cost multiplier. Unit base prices and normal rounding are preserved.
 - Partisan components without a capital have no distance surcharge.
 - Tower construction pricing and all other tower rules remain unchanged.
+
+
+## v1.10.0
+- Restored the connected-territory cultural multiplier to unit recruitment costs. The multiplier is calculated from the average titular-culture share across ordinary provinces in the funding connected territory; oil provinces are excluded.
+- Recruitment and tower construction now combine that cultural multiplier with the same capital-distance surcharge: +10% for every 3 steps, measured only through the funding territory's own provinces. Enemy/neutral deployment cells count only as the final attack step.
+- Tower construction now uses the same logistics scale as recruitment while retaining the base cost of 15 coins.
+- Kept the cultural multiplier on army and tower upkeep, based on the average titular-culture share of each connected territory.
+- Fixed insolvency settlement: if a connected territory cannot maintain its current army, the army is dissolved and that treasury is set to zero. The balance is not allowed to become positive by projecting upkeep savings from the dissolved army. On the following round, income resumes normally; towers remain and their upkeep is still paid. A territory with no army is not repeatedly treated as an army-insolvency case.
