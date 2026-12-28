@@ -355,61 +355,74 @@
   // foreign and add +10% for every three such cells. Oil has no culture and
   // does not count. The all-own route keeps the established distance tariff;
   // the cheaper of the two route tariffs is used.
-  OW.culturalRouteForeignCellsAt = function(state, pid, key, fundingKey) {
-    const target = state.cells[key], fund = state.cells[fundingKey];
-    if (!target || !fund || fund.owner !== pid) return 0;
-    const anchor = state.economyMap && state.economyMap[fundingKey];
-    const capital = (state.capitals || []).find(cap => cap.owner === pid &&
-      state.cells[cap.key] && state.cells[cap.key].owner === pid &&
-      (state.economyMap && state.economyMap[cap.key]) === (anchor || fundingKey));
-    if (!capital) return 0; // partisan component
-    const playable = new Set(state.cellList || []);
-    if (!playable.has(capital.key) || !playable.has(fundingKey)) return 0;
+  // Recruitment logistics field grown outward from the capital that funds
+  // this purchase. Every traversed province belongs to one of two counters:
+  // titular-friendly (first 5 free, then +10% per 5 more) or culturally
+  // foreign (including neutral/enemy destination cells: +10% per 3).
+  // Non-owned cells are terminal destinations only; they are never crossed.
+  OW.recruitmentLogisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
+    const target=state.cells[key], fund=state.cells[fundingKey];
+    if(!target || !fund || fund.owner!==pid) return 1;
+    const anchor=state.economyMap && state.economyMap[fundingKey];
+    const capital=(state.capitals||[]).find(cap=>cap.owner===pid &&
+      state.cells[cap.key] && state.cells[cap.key].owner===pid &&
+      (state.economyMap && state.economyMap[cap.key])===(anchor||fundingKey));
+    if(!capital) return 1;
+    const playable=new Set(state.cellList||[]);
+    if(!playable.has(capital.key) || !playable.has(key)) return 1;
 
-    // Cultural route is still a route through the player's own connected
-    // territory. Captured provinces with less than 50% titular culture count
-    // as foreign; neutral/enemy provinces are never route segments.
-    // Find the shortest own-territory route, breaking equal-length ties by
-    // the fewest culturally foreign provinces. Re-enqueue tie improvements
-    // so the better count propagates to all downstream cells.
-    const distance = new Map([[capital.key,0]]);
-    const foreign = new Map([[capital.key,0]]);
-    const queue = [capital.key];
-    for (let head=0; head<queue.length; head++) {
-      const here = queue[head], d = distance.get(here);
-      for (const nk of OW.neighbors(state,here)) {
-        if (!playable.has(nk)) continue; // mountains/lakes/void are impassable
-        const c = state.cells[nk];
-        if (!c || c.owner !== pid) continue;
-        const nd = d + 1;
-        const nf = (foreign.get(here) || 0) +
-          (!c.oil && OW.cultureShare(c,pid) < 0.5 ? 1 : 0);
-        const oldD = distance.get(nk), oldF = foreign.get(nk);
-        if (oldD == null || nd < oldD || (nd === oldD && nf < oldF)) {
-          distance.set(nk,nd);
-          foreign.set(nk,nf);
-          queue.push(nk);
+    // Dijkstra from the funding capital. Friendly-culture provinces count
+    // toward the 5-cell tariff; culturally foreign, neutral and enemy
+    // provinces count toward the 3-cell tariff. This is pricing-only routing:
+    // it may cross foreign land, but never changes legal deployment/movement.
+    const best=new Map(), queue=[];
+    const stateId=n=>n.key+'|'+n.ownMod+'|'+n.foreignMod+'|'+(n.ownStarted?1:0);
+    const start={key:capital.key,ownMod:0,foreignMod:0,ownStarted:false};
+    best.set(stateId(start),{cost:0,steps:0});
+    queue.push({node:start,cost:0,steps:0});
+    while(queue.length){
+      queue.sort((a,b)=>a.cost-b.cost || a.steps-b.steps);
+      const cur=queue.shift(), id=stateId(cur.node), known=best.get(id);
+      if(!known || known.cost!==cur.cost || known.steps!==cur.steps) continue;
+      if(cur.node.key===key) return 1+cur.cost*0.10;
+      for(const nk of OW.neighbors(state,cur.node.key)){
+        if(!playable.has(nk)) continue;
+        const c=state.cells[nk];
+        if(!c) continue;
+        const owned=c.owner===pid;
+        const foreign=!owned || (!c.oil && OW.cultureShare(c,pid)<0.5);
+        let ownMod=cur.node.ownMod, foreignMod=cur.node.foreignMod;
+        let ownStarted=cur.node.ownStarted, add=0;
+        if(foreign){
+          foreignMod=(foreignMod+1)%3;
+          if(foreignMod===0) add=1;
+        }else{
+          ownMod=(ownMod+1)%5;
+          if(ownStarted && ownMod===1) add=1; // own cells 6, 11, 16...
+          if(!ownStarted && ownMod===0) ownStarted=true; // first five are now passed
+        }
+        const node={key:nk,ownMod,foreignMod,ownStarted};
+        const nextCost=cur.cost+add, nextSteps=cur.steps+1, nextId=stateId(node);
+        const old=best.get(nextId);
+        if(!old || nextCost<old.cost || (nextCost===old.cost && nextSteps<old.steps)){
+          best.set(nextId,{cost:nextCost,steps:nextSteps});
+          queue.push({node,cost:nextCost,steps:nextSteps});
         }
       }
     }
-    return foreign.get(fundingKey) || 0;
+    return 1;
   };
-
   OW.logisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
-    const distance = OW.capitalDistanceFromFundingAt(state,pid,key,fundingKey);
-    const ownRoute = 1 + (distance <= 5 ? 0 : Math.ceil((distance-5)/5)*0.10);
-    const foreignCells = OW.culturalRouteForeignCellsAt(state,pid,key,fundingKey);
-    const foreignRoute = foreignCells > 0 ? 1 + Math.floor(foreignCells/3)*0.10 : Infinity;
-    return Math.min(ownRoute,foreignRoute);
+    return OW.recruitmentLogisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
   };
-  OW.logisticsMultiplierAt = function(state, pid, key, fundingKey) {
-    if (fundingKey) return OW.logisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
+  OW.logisticsMultiplierAt = function(state,pid,key,fundingKey) {
+    if(fundingKey) return OW.logisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
     const target=state.cells[key];
-    if (!target) return 1;
-    const fundingKeys = target.owner === pid ? [key] :
-      OW.neighbors(state,key).filter(nk => state.cells[nk] && state.cells[nk].owner===pid);
-    if (!fundingKeys.length) return 1;
-    return Math.min(...fundingKeys.map(fk => OW.logisticsMultiplierFromFundingAt(state,pid,key,fk)));
+    if(!target) return 1;
+    const fundingKeys=target.owner===pid?[key]:
+      OW.neighbors(state,key).filter(nk=>state.cells[nk] && state.cells[nk].owner===pid);
+    if(!fundingKeys.length) return 1;
+    return Math.min(...fundingKeys.map(fk=>OW.logisticsMultiplierFromFundingAt(state,pid,key,fk)));
   };
   OW.recruitmentCostAt = function(state, pid, key, baseCost, fundingKey) {
     const sourceKey = fundingKey || key;

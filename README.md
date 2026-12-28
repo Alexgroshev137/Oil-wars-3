@@ -528,3 +528,11 @@ Oil Wars 3 v1.6.15
 
 ## v1.8.7
 - Fixed the cultural recruitment route: it now runs only through the player's own connected territory, counting captured provinces where titular culture is below 50%. Neutral and enemy provinces are excluded. The route finder correctly propagates equal-length path improvements, then compares the cultural-route surcharge (10% per three foreign-culture provinces) against the standard own-route distance surcharge.
+
+
+## v1.8.8
+- Rebuilt recruitment logistics as a pricing-only field grown from the capital of the treasury funding the hire.
+- Along the selected route, friendly titular-culture cells use the existing tariff: first 5 cells free, then +10% at cells 6, 11, 16, etc.
+- Culturally foreign owned cells (titular culture below 50%), plus neutral and enemy cells, are all counted as foreign: each complete 3 cells adds +10%.
+- The route search can compare mixed paths across the map and selects the route with the lowest resulting surcharge. Mountains, lakes, and absent map cells remain impassable.
+- Recruitment legality, deployment rules, unit movement, upkeep, and tower pricing are unchanged.
