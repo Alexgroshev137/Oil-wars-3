@@ -561,3 +561,11 @@ Oil Wars 3 v1.6.15
 - Tower construction now uses the same logistics scale as recruitment while retaining the base cost of 15 coins.
 - Kept the cultural multiplier on army and tower upkeep, based on the average titular-culture share of each connected territory.
 - Fixed insolvency settlement: if a connected territory cannot maintain its current army, the army is dissolved and that treasury is set to zero. The balance is not allowed to become positive by projecting upkeep savings from the dissolved army. On the following round, income resumes normally; towers remain and their upkeep is still paid. A territory with no army is not repeatedly treated as an army-insolvency case.
+
+
+## v1.10.1
+
+- В режим найма возвращено отдельное отображение только логистической надбавки: культурный коэффициент по-прежнему влияет на фактическую цену, но не попадает в числовые метки расстояния.
+- В режиме строительства башен отображаются логистические зоны и числовая надбавка в монетах; культурное удорожание остаётся частью фактической цены башни.
+- Расчёт обороны вынесен в `OW.defenseBreakdown`: сила армии, башни, столицы и соседняя поддержка не складываются — применяется максимальное значение. Это позволяет отдельно видеть источник обороны и предотвращает ошибочное суммирование столицы с крестьянином.
+- Проверены сценарии: столица + соседний крестьянин дают оборону 1; соседняя башня с защитой 2 повышает её до 2; культурное проникновение отключает соседнюю поддержку.

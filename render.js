@@ -643,7 +643,8 @@
       ctx.restore();
     }
 
-    // Tower placement is restricted to owned, non-oil, empty provinces.
+    // Tower placement: show the same capital-distance bands and a coin badge
+    // for the logistics surcharge only. Cultural pricing remains in towerCostAt.
     if (state.deployMode === "tower" && state.phase === "player") {
       const cache = R.deployCache;
       if (cache.state !== state || cache.mode !== "tower") {
@@ -651,10 +652,24 @@
           const c = state.cells[k]; return c.owner === 0 && !c.oil && !c.tower && !c.army;
         });
       }
+      const capitals=(state.capitals||[]).filter(cap=>cap.owner===0 && state.cells[cap.key] && state.cells[cap.key].owner===0);
+      drawLogisticsZones(ctx,state,capitals,s);
       for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
+        const distance=OW.capitalDistanceFromFundingAt(state,0,k,k);
+        const band=logisticsBand(distance);
+        const logistics=OW.logisticsMultiplierFromFundingAt(state,0,k,k);
+        const surcharge=Math.max(0,Math.round(OW.C.TOWER_COST*(logistics-1)));
+        const label="+"+surcharge;
         ctx.beginPath(); ctx.arc(sp.x,sp.y,s*0.43,0,Math.PI*2);
         ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = Math.max(2.2,s*0.075); ctx.globalAlpha = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.beginPath();ctx.arc(sp.x,sp.y,s*.31,0,Math.PI*2);
+        ctx.fillStyle=logisticsColor(band);ctx.globalAlpha=.96;ctx.fill();
+        ctx.strokeStyle="rgba(255,255,255,.92)";ctx.lineWidth=Math.max(1.2,s*.035);ctx.stroke();ctx.globalAlpha=1;
+        ctx.fillStyle="#ffffff";ctx.textAlign="center";ctx.textBaseline="middle";
+        ctx.font="800 "+Math.max(7,Math.min(s*.22,s*.58/Math.max(2,label.length)))+"px system-ui, sans-serif";
+        ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=Math.max(1,s*.025);
+        ctx.fillText(label,sp.x,sp.y+s*.01);ctx.shadowBlur=0;
       }
     }
 
@@ -673,13 +688,14 @@
       for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
         const quote=OW.recruitmentQuoteAt(state,0,k,baseCost);
-        const band=quote && Number.isFinite(quote.multiplier) ? Math.round((quote.multiplier-1)*10) :
-          logisticsBand(quote && quote.fundingKey ? OW.capitalDistanceFromFundingAt(state,0,k,quote.fundingKey) : 0);
+        const logistics=quote && Number.isFinite(quote.logisticsMultiplier) ? quote.logisticsMultiplier : 1;
+        const band=Math.round((logistics-1)*10);
         const radius=s*.39;
         ctx.beginPath();ctx.arc(sp.x,sp.y,radius,0,Math.PI*2);
         ctx.fillStyle=logisticsColor(band);ctx.globalAlpha=.96;ctx.fill();
         ctx.strokeStyle="rgba(255,255,255,.92)";ctx.lineWidth=Math.max(1.2,s*.035);ctx.stroke();ctx.globalAlpha=1;
-        const label=quote && quote.surcharge>0 ? "+"+quote.surcharge : "0";
+        const logisticsSurcharge=Math.max(0,Math.round(baseCost*(logistics-1)));
+        const label="+"+logisticsSurcharge;
         ctx.fillStyle="#ffffff";ctx.textAlign="center";ctx.textBaseline="middle";
         ctx.font="800 "+Math.max(7,Math.min(s*.24,s*.64/Math.max(2,label.length)))+"px system-ui, sans-serif";
         ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=Math.max(1,s*.025);

@@ -556,9 +556,9 @@
      their owner regardless of the culture on the support cell. Cultural
      penetration is checked on the attacked province and bypasses all adjacent
      support, while a garrison/tower on the target itself remains effective. */
-  OW.defenseOf = function (state, key, attackerPid, attackerStrength) {
+  OW.defenseBreakdown = function (state, key, attackerPid, attackerStrength) {
     const c = state.cells[key];
-    if (!c) return 0;
+    if (!c) return { garrison:0, ownTower:0, ownCapital:0, adjacentSupport:0, total:0 };
     const garrison = c.army ? c.army.str : 0;
     const ownTower = c.tower ? C().TOWER_DEFENSE : 0;
     const ownCapital = (state.capitals || []).some(x => x.owner === c.owner && x.key === key) ? 1 : 0;
@@ -567,9 +567,9 @@
     if (!culturallyPenetrated && c.owner >= 0) for (const nk of OW.neighbors(state, key)) {
       const nc = state.cells[nk];
       if (nc && nc.owner === c.owner) {
-        // A paladin can break the adjacent support supplied by an enemy
-        // paladin. The paladin still protects its own province, and all
-        // non-paladin support (including towers) keeps the ordinary rules.
+        // Each neighboring source contributes only its strongest defense.
+        // Across all sources, only the single strongest support is applied:
+        // capital (1) + peasant (1) is still 1, never 2.
         if (attackerStrength === C().MAX_ARMY && nc.army &&
             nc.army.str === C().MAX_ARMY && nc.army.owner !== attackerPid) continue;
         const isNeighborCapital = (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === nk);
@@ -581,7 +581,11 @@
         support = Math.max(support, strength);
       }
     }
-    return Math.max(garrison, ownTower, ownCapital, support);
+    return { garrison, ownTower, ownCapital, adjacentSupport:support,
+      total:Math.max(garrison, ownTower, ownCapital, support) };
+  };
+  OW.defenseOf = function (state, key, attackerPid, attackerStrength) {
+    return OW.defenseBreakdown(state, key, attackerPid, attackerStrength).total;
   };
 
   /* A paladin duel is the one deliberate exception to ordinary strength math:
