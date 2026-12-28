@@ -348,6 +348,11 @@
   OW.recruitmentCostAt = function(state, pid, key, baseCost) {
     return Math.round(baseCost * OW.cultureCostMultiplier(state,pid,key) * OW.logisticsMultiplierAt(state,pid,key));
   };
+  // Tower construction uses the same territorial logistics surcharge as recruitment.
+  // Partisan components without a capital have logistics multiplier 1.
+  OW.towerCostAt = function(state, pid, key) {
+    return Math.round(C().TOWER_COST * OW.cultureCostMultiplier(state,pid,key) * OW.logisticsMultiplierAt(state,pid,key));
+  };
   // Exact recruitment quote. For a hostile/neutral target, the adjacent
   // friendly province funds the purchase, while logistics are measured to
   // the target cell. Surcharge is the difference from the culture-adjusted
@@ -377,8 +382,13 @@
   }
   function geographicCenterKey(state,keys) {
     if(!keys.length) return null;
+    // Capitals may only occupy ordinary provinces. Prefer the non-oil cell
+    // closest to the component's geographic center; an all-oil component
+    // remains capital-less rather than placing a capital on an oil field.
+    const candidates=keys.filter(k=>state.cells[k] && !state.cells[k].oil);
+    if(!candidates.length) return null;
     const center=keys.reduce((a,k)=>({q:a.q+state.cells[k].q,r:a.r+state.cells[k].r}),{q:0,r:0}); center.q/=keys.length; center.r/=keys.length;
-    return keys.reduce((best,k)=>{const c=state.cells[k],d=(c.q-center.q)**2+(c.r-center.r)**2; return !best||d<best.d?{key:k,d}:best;},null).key;
+    return candidates.reduce((best,k)=>{const c=state.cells[k],d=(c.q-center.q)**2+(c.r-center.r)**2; return !best||d<best.d?{key:k,d}:best;},null).key;
   }
   function reconcileCapitals(state, oldMap, oldCaps) {
     if (!Array.isArray(state.capitals)) state.capitals = [];
@@ -393,7 +403,7 @@
       }
       for (const keys of comps) {
         const keySet = new Set(keys);
-        const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key));
+        const candidates = oldCaps.filter(cap => cap.owner === pid && keySet.has(cap.key) && state.cells[cap.key] && !state.cells[cap.key].oil);
         let chosen = null;
         if (candidates.length) {
           // A founded capital survives even if its territory later shrinks to
@@ -764,7 +774,7 @@
     if (c.tower) return { ok: false, msg: "Башня здесь уже построена" };
     if (c.army) return { ok: false, msg: "Нельзя строить башню на провинции, где стоит армия" };
     const p = state.players[pid];
-    const towerCost = OW.militaryCostAt(state, pid, key, C().TOWER_COST);
+    const towerCost = OW.towerCostAt(state, pid, key);
     if (!OW.canAffordAt(state, pid, key, towerCost)) return { ok: false, msg: "В казне этой территории недостаточно золота: нужно " + towerCost + " 🪙" };
     recordUndo(state);
     OW.changeGoldAt(state, pid, key, -towerCost);

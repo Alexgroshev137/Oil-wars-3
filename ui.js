@@ -212,9 +212,10 @@
     body.innerHTML =
       '<div class="prow2"><span>Координаты</span><b>гекс (' + c.q + "; " + c.r + ")</b></div>" +
       '<div class="prow2"><span>Владелец</span><b>' + (owner ? '<span class="dot" style="background:' + owner.color + '"></span>' + esc(owner.name) : "Нейтральная территория") + "</b></div>" +
-      '<div class="prow2"><span>Тип</span><b>' + (c.oil ? "🛢 Нефтяная провинция — доход " + OW.C.OIL_INCOME + " 🪙/раунд" : "Обычная провинция — доход " + OW.C.NORMAL_INCOME + " 🪙/раунд") + "</b></div>" +
+      '<div class="prow2"><span>Тип</span><b>' + (c.oil ? "🛢 Нефтяная провинция" : "Обычная провинция") + "</b></div>" +
+      '<div class="prow2"><span>Фактический доход владельца</span><b>' + Number(c.owner >= 0 ? OW.provinceIncome(c) : 0).toFixed(2).replace('.', ',') + ' 🪙/ход</b></div>' +
       '<div class="prow2"><span>Содержимое</span><b>' + content + "</b></div>" +
-      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '<div class="prow2"><span>Доход владельца с провинции</span><b>' + Number(OW.provinceIncome(c)).toFixed(2).replace('.', ',') + ' 🪙/ход</b></div></div>') +
+      (c.oil ? '<div class="prow2"><span>Культура</span><b>Не применяется — нефтяная провинция</b></div>' : '<div class="culture-info"><b>Культурный состав</b>' + Object.entries(OW.ensureCulture(c) || {}).sort((a,b)=>b[1]-a[1]).map(([id,value]) => '<div class="prow2"><span><i class="dot" style="background:' + (state.players[Number(id)] ? state.players[Number(id)].color : '#999') + '"></i>' + esc(state.players[Number(id)] ? state.players[Number(id)].name : 'Неизвестная культура') + '</span><b>' + Number(value).toFixed(1).replace('.', ',') + '%</b></div>').join('') + '</div>') +
       '<div class="prow2"><span>Оборона</span><b>' + def + "</b></div>" +
       (owner && owner.id === 0 ? '<div class="prow2"><span>Казна этой связной территории</span><b>' + Math.floor(OW.goldAt(state, 0, key) + 1e-7) + ' 🪙</b></div>' : '');
 
@@ -417,7 +418,7 @@
       const state = OW.state, key = pricingKey();
       const unitBase = OW.costToLevel(deployStrength);
       const unitCost = state && key ? OW.recruitmentCostAt(state, 0, key, unitBase) : unitBase;
-      const towerCost = state && key ? OW.militaryCostAt(state, 0, key, OW.C.TOWER_COST) : OW.C.TOWER_COST;
+      const towerCost = state && key ? OW.towerCostAt(state, 0, key) : OW.C.TOWER_COST;
       els.deployUnitName.textContent = unitCost + " 🪙";
       els.deployUnit.classList.toggle("active", deployMode !== null && deployMode !== "tower");
       els.deployTower.classList.toggle("active", deployMode === "tower");
