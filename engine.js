@@ -280,6 +280,8 @@
     state.economies = newFunds;
     reconcileCapitals(state, oldMap, oldCaps);
     state._logisticsDistanceCache = {};
+    state._recruitLogisticsCache = {};
+    state._cultureCostCache = {};
   };
   OW.goldAt = function(state, pid, key) {
     OW.syncEconomies(state);
@@ -289,19 +291,20 @@
   // connected treasury. Oil provinces have no culture and are excluded.
   OW.cultureCostMultiplier = function(state, pid, key) {
     if (!state.economyMap || state.economyMap[key] == null) OW.syncEconomies(state);
-    const anchor = state.economyMap && state.economyMap[key];
-    if (anchor == null) return 2;
-    let total = 0, share = 0;
-    for (const k of state.cellList) {
-      const c = state.cells[k];
-      if (c.owner !== pid || c.oil || state.economyMap[k] !== anchor) continue;
-      total++;
-      share += OW.cultureShare(c, pid);
+    const anchor=state.economyMap && state.economyMap[key];
+    if(anchor==null) return 2;
+    if(!state._cultureCostCache) state._cultureCostCache={};
+    const cacheKey=pid+':'+anchor;
+    if(state._cultureCostCache[cacheKey]!=null) return state._cultureCostCache[cacheKey];
+    let total=0,share=0;
+    for(const k of state.cellList){
+      const c=state.cells[k];
+      if(c.owner!==pid || c.oil || state.economyMap[k]!==anchor) continue;
+      total++; share+=OW.cultureShare(c,pid);
     }
-    // Oil-only components have no cultural population to penalize: upkeep is base-rate.
-    if (!total) return 1;
-    const titular = share / total;
-    return 1 + (1 - titular);
+    const value=total ? 1+(1-share/total) : 1;
+    state._cultureCostCache[cacheKey]=value;
+    return value;
   };
   OW.militaryCostAt = function(state, pid, key, baseCost) {
     return Math.round(baseCost * OW.cultureCostMultiplier(state, pid, key));
@@ -360,57 +363,86 @@
   // titular-friendly (first 5 free, then +10% per 5 more) or culturally
   // foreign (including neutral/enemy destination cells: +10% per 3).
   // Non-owned cells are terminal destinations only; they are never crossed.
-  OW.recruitmentLogisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
-    const target=state.cells[key], fund=state.cells[fundingKey];
-    if(!target || !fund || fund.owner!==pid) return 1;
+  // Precompute the cheapest surcharge from a funding capital to every map
+  // cell once. 0-1 BFS runs over compact states (cell, own-distance phase,
+  // foreign-cell phase), avoiding a fresh route search for every preview cell.
+  OW.recruitmentLogisticsFieldFromFunding = function(state,pid,fundingKey) {
+    const fund=state.cells[fundingKey];
+    if(!fund || fund.owner!==pid) return null;
     const anchor=state.economyMap && state.economyMap[fundingKey];
+    if(anchor==null) return null;
     const capital=(state.capitals||[]).find(cap=>cap.owner===pid &&
       state.cells[cap.key] && state.cells[cap.key].owner===pid &&
-      (state.economyMap && state.economyMap[cap.key])===(anchor||fundingKey));
-    if(!capital) return 1;
-    const playable=new Set(state.cellList||[]);
-    if(!playable.has(capital.key) || !playable.has(key)) return 1;
+      state.economyMap[cap.key]===anchor);
+    if(!capital) return null; // partisan component
+    if(!state._recruitLogisticsCache) state._recruitLogisticsCache={};
+    const cacheKey=pid+':'+anchor;
+    const cached=state._recruitLogisticsCache[cacheKey];
+    if(cached) return cached;
 
-    // Dijkstra from the funding capital. Friendly-culture provinces count
-    // toward the 5-cell tariff; culturally foreign, neutral and enemy
-    // provinces count toward the 3-cell tariff. This is pricing-only routing:
-    // it may cross foreign land, but never changes legal deployment/movement.
-    const best=new Map(), queue=[];
-    const stateId=n=>n.key+'|'+n.ownMod+'|'+n.foreignMod+'|'+(n.ownStarted?1:0);
-    const start={key:capital.key,ownMod:0,foreignMod:0,ownStarted:false};
-    best.set(stateId(start),{cost:0,steps:0});
-    queue.push({node:start,cost:0,steps:0});
-    while(queue.length){
-      queue.sort((a,b)=>a.cost-b.cost || a.steps-b.steps);
-      const cur=queue.shift(), id=stateId(cur.node), known=best.get(id);
-      if(!known || known.cost!==cur.cost || known.steps!==cur.steps) continue;
-      if(cur.node.key===key) return 1+cur.cost*0.10;
-      for(const nk of OW.neighbors(state,cur.node.key)){
-        if(!playable.has(nk)) continue;
+    const keys=state.cellList, index=new Map(keys.map((k,i)=>[k,i]));
+    const count=keys.length, statesPerCell=30;
+    const INF=1e9, dist=new Float64Array(count*statesPerCell);
+    dist.fill(INF);
+    const startIndex=index.get(capital.key);
+    if(startIndex==null) return null;
+    // ownPhase: 0..4 = first five friendly cells; 5..9 = later cycle.
+    // foreignPhase: 0..2; each wrap adds one 10% surcharge.
+    const encode=(ci,ownPhase,foreignPhase)=>ci*30+ownPhase*3+foreignPhase;
+    const deque=[], inHead=0;
+    let head=0,tail=0;
+    const start=encode(startIndex,0,0);
+    dist[start]=0; deque[tail++]=start;
+    while(head<tail){
+      const sid=deque[head++], base=dist[sid];
+      const ci=Math.floor(sid/30), phase=sid%30;
+      const ownPhase=Math.floor(phase/3), foreignPhase=phase%3;
+      const here=keys[ci];
+      for(const nk of OW.neighbors(state,here)){
+        const ni=index.get(nk);
+        if(ni==null) continue; // mountains/lakes/void are absent from cellList
         const c=state.cells[nk];
         if(!c) continue;
-        const owned=c.owner===pid;
-        const foreign=!owned || (!c.oil && OW.cultureShare(c,pid)<0.5);
-        let ownMod=cur.node.ownMod, foreignMod=cur.node.foreignMod;
-        let ownStarted=cur.node.ownStarted, add=0;
+        const foreign=c.owner!==pid || (!c.oil && OW.cultureShare(c,pid)<0.5);
+        let op=ownPhase, fp=foreignPhase, edge=0;
         if(foreign){
-          foreignMod=(foreignMod+1)%3;
-          if(foreignMod===0) add=1;
+          fp=(fp+1)%3;
+          if(fp===0) edge=1;
+        }else if(op<5){
+          if(op===4) op=5; else op++;
         }else{
-          ownMod=(ownMod+1)%5;
-          if(ownStarted && ownMod===1) add=1; // own cells 6, 11, 16...
-          if(!ownStarted && ownMod===0) ownStarted=true; // first five are now passed
+          const mod=op-5;
+          op=5+((mod+1)%5);
+          if(mod===0) edge=1; // 6th, 11th, 16th... friendly cell
         }
-        const node={key:nk,ownMod,foreignMod,ownStarted};
-        const nextCost=cur.cost+add, nextSteps=cur.steps+1, nextId=stateId(node);
-        const old=best.get(nextId);
-        if(!old || nextCost<old.cost || (nextCost===old.cost && nextSteps<old.steps)){
-          best.set(nextId,{cost:nextCost,steps:nextSteps});
-          queue.push({node,cost:nextCost,steps:nextSteps});
+        const next=encode(ni,op,fp), nd=base+edge;
+        if(nd<dist[next]){
+          dist[next]=nd;
+          if(edge===0) { deque[--head]=next; }
+          else deque[tail++]=next;
         }
       }
     }
-    return 1;
+    const result=new Float64Array(count);
+    result.fill(INF);
+    for(let i=0;i<count;i++){
+      let best=INF, off=i*30;
+      for(let j=0;j<30;j++) if(dist[off+j]<best) best=dist[off+j];
+      result[i]=best;
+    }
+    const field={index, surcharge:result};
+    state._recruitLogisticsCache[cacheKey]=field;
+    return field;
+  };
+  OW.recruitmentLogisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
+    const fund=state.cells[fundingKey];
+    if(!fund || fund.owner!==pid) return 1;
+    const field=OW.recruitmentLogisticsFieldFromFunding(state,pid,fundingKey);
+    if(!field) return 1;
+    const targetIndex=field.index.get(key);
+    if(targetIndex==null) return 1;
+    const units=field.surcharge[targetIndex];
+    return Number.isFinite(units) && units<1e9 ? 1+units*0.10 : 1;
   };
   OW.logisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
     return OW.recruitmentLogisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
@@ -440,19 +472,24 @@
   // adjacent connected treasury independently and choose the cheapest
   // affordable quote; if none is affordable, return the cheapest quote.
   OW.recruitmentQuoteAt = function(state, pid, key, baseCost) {
-    const cell = state.cells[key];
-    if (!cell) return null;
-    const fundingKeys = cell.owner === pid ? [key] :
-      OW.neighbors(state,key).filter(nk => state.cells[nk] && state.cells[nk].owner === pid);
-    if (!fundingKeys.length) return { fundingKey:null, base:baseCost, cost:baseCost, surcharge:0 };
-    const quotes = fundingKeys.map(fundingKey => {
-      const cultureBase = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey));
-      const logistics = OW.logisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
-      const total = Math.round(baseCost * OW.cultureCostMultiplier(state,pid,fundingKey) * logistics);
-      return { fundingKey, base:cultureBase, cost:total, surcharge:Math.max(0,total-cultureBase),
-        multiplier:logistics, affordable:OW.canAffordAt(state,pid,fundingKey,total) };
-    });
-    const affordable = quotes.filter(q=>q.affordable).sort((a,b)=>a.cost-b.cost || b.fundingKey.localeCompare(a.fundingKey));
+    if(!state.economyMap || !state.economies) OW.syncEconomies(state);
+    const cell=state.cells[key];
+    if(!cell) return null;
+    const fundingKeys=cell.owner===pid?[key]:
+      OW.neighbors(state,key).filter(nk=>state.cells[nk] && state.cells[nk].owner===pid);
+    if(!fundingKeys.length) return {fundingKey:null,base:baseCost,cost:baseCost,surcharge:0};
+    const quotes=[];
+    for(const fundingKey of fundingKeys){
+      const culture=OW.cultureCostMultiplier(state,pid,fundingKey);
+      const cultureBase=Math.round(baseCost*culture);
+      const logistics=OW.logisticsMultiplierFromFundingAt(state,pid,key,fundingKey);
+      const total=Math.round(baseCost*culture*logistics);
+      const anchor=state.economyMap && state.economyMap[fundingKey];
+      const gold=anchor==null?0:Number(state.economies && state.economies[pid+':'+anchor])||0;
+      quotes.push({fundingKey,base:cultureBase,cost:total,surcharge:Math.max(0,total-cultureBase),
+        multiplier:logistics,affordable:gold+1e-7>=total});
+    }
+    const affordable=quotes.filter(q=>q.affordable).sort((a,b)=>a.cost-b.cost || String(a.fundingKey).localeCompare(String(b.fundingKey)));
     return affordable[0] || quotes.sort((a,b)=>a.cost-b.cost || String(a.fundingKey).localeCompare(String(b.fundingKey)))[0];
   };
   function territoryComponents(state,pid) {

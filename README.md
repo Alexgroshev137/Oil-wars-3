@@ -536,3 +536,11 @@ Oil Wars 3 v1.6.15
 - Culturally foreign owned cells (titular culture below 50%), plus neutral and enemy cells, are all counted as foreign: each complete 3 cells adds +10%.
 - The route search can compare mixed paths across the map and selects the route with the lowest resulting surcharge. Mountains, lakes, and absent map cells remain impassable.
 - Recruitment legality, deployment rules, unit movement, upkeep, and tower pricing are unchanged.
+
+
+## v1.8.9
+- Optimized recruitment logistics: calculate a complete surcharge field once per funding capital and cache it for all deployment cells.
+- Replaced per-cell sorted-queue route searches with 0-1 BFS over compact state phases for friendly and culturally foreign cell counts.
+- Recruitment quotes now reuse the cached logistics field and cached cultural multiplier; affordability is checked directly against the already-synchronized connected treasury, avoiding repeated economy synchronization during map rendering.
+- Cache is invalidated when connected economies/capitals are synchronized after state changes.
+- Recruitment pricing rules and all legal recruitment/deployment rules are unchanged.
