@@ -364,29 +364,37 @@
       (state.economyMap && state.economyMap[cap.key]) === (anchor || fundingKey));
     if (!capital) return 0; // partisan component
     const playable = new Set(state.cellList || []);
-    if (!playable.has(capital.key) || !playable.has(key)) return 0;
+    if (!playable.has(capital.key) || !playable.has(fundingKey)) return 0;
+
+    // Cultural route is still a route through the player's own connected
+    // territory. Captured provinces with less than 50% titular culture count
+    // as foreign; neutral/enemy provinces are never route segments.
+    // Find the shortest own-territory route, breaking equal-length ties by
+    // the fewest culturally foreign provinces. Re-enqueue tie improvements
+    // so the better count propagates to all downstream cells.
     const distance = new Map([[capital.key,0]]);
     const foreign = new Map([[capital.key,0]]);
     const queue = [capital.key];
     for (let head=0; head<queue.length; head++) {
       const here = queue[head], d = distance.get(here);
-      if (here === key) return foreign.get(here) || 0;
       for (const nk of OW.neighbors(state,here)) {
         if (!playable.has(nk)) continue; // mountains/lakes/void are impassable
-        const nd = d + 1;
         const c = state.cells[nk];
+        if (!c || c.owner !== pid) continue;
+        const nd = d + 1;
         const nf = (foreign.get(here) || 0) +
           (!c.oil && OW.cultureShare(c,pid) < 0.5 ? 1 : 0);
-        if (!distance.has(nk)) {
-          distance.set(nk,nd); foreign.set(nk,nf); queue.push(nk);
-        } else if (distance.get(nk) === nd && nf < foreign.get(nk)) {
-          // Keep the least culturally foreign route among equally short paths.
+        const oldD = distance.get(nk), oldF = foreign.get(nk);
+        if (oldD == null || nd < oldD || (nd === oldD && nf < oldF)) {
+          distance.set(nk,nd);
           foreign.set(nk,nf);
+          queue.push(nk);
         }
       }
     }
-    return 0;
+    return foreign.get(fundingKey) || 0;
   };
+
   OW.logisticsMultiplierFromFundingAt = function(state,pid,key,fundingKey) {
     const distance = OW.capitalDistanceFromFundingAt(state,pid,key,fundingKey);
     const ownRoute = 1 + (distance <= 5 ? 0 : Math.ceil((distance-5)/5)*0.10);

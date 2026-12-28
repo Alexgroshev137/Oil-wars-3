@@ -524,3 +524,7 @@ Oil Wars 3 v1.6.15
 ## v1.8.6
 - Recruitment now compares the established own-territory logistics route with the shortest land route through culturally foreign provinces. A route cell counts as culturally foreign when the recruiting player's titular culture is below 50%; every complete three such cells add 10% to recruitment cost. The cheaper route is selected. Oil cells have no culture and do not count. Tower pricing retains the existing own-territory logistics tariff.
 - When a hostile/neutral deployment can be funded by multiple adjacent connected treasuries, each treasury is evaluated from its own capital and the cheapest affordable quote is selected.
+
+
+## v1.8.7
+- Fixed the cultural recruitment route: it now runs only through the player's own connected territory, counting captured provinces where titular culture is below 50%. Neutral and enemy provinces are excluded. The route finder correctly propagates equal-length path improvements, then compares the cultural-route surcharge (10% per three foreign-culture provinces) against the standard own-route distance surcharge.
