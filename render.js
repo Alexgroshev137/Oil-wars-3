@@ -508,7 +508,7 @@
     }
   }
 
-  function logisticsBand(distance) { return distance <= 5 ? 0 : Math.ceil((distance - 5) / 5); }
+  function logisticsBand(distance) { return Math.floor(Math.max(0,distance) / 3); }
   function logisticsColor(band) {
     const hue = Math.max(0, 120 - band * 17);
     const light = band >= 8 ? Math.max(12, 42 - (band - 8) * 2) : 48;

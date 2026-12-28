@@ -544,3 +544,12 @@ Oil Wars 3 v1.6.15
 - Recruitment quotes now reuse the cached logistics field and cached cultural multiplier; affordability is checked directly against the already-synchronized connected treasury, avoiding repeated economy synchronization during map rendering.
 - Cache is invalidated when connected economies/capitals are synchronized after state changes.
 - Recruitment pricing rules and all legal recruitment/deployment rules are unchanged.
+
+
+## v1.9.0
+- Simplified recruitment logistics to a single BFS distance field from each connected territory's capital, using only owned cells.
+- Recruitment cost increases by 10% for every 3 steps from the funding capital: distances 0–2 have no surcharge, 3–5 +10%, 6–8 +20%, and so on.
+- Neutral and enemy cells are never traversed. For an eligible attack target, its distance is the shortest distance to an adjacent owned cell plus one final attack step.
+- Recruitment no longer applies the cultural cost multiplier. Unit base prices and normal rounding are preserved.
+- Partisan components without a capital have no distance surcharge.
+- Tower construction pricing and all other tower rules remain unchanged.
