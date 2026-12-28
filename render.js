@@ -673,7 +673,8 @@
       for (const k of cache.targets) {
         const c = state.cells[k], p = OW.hex.pixel(c.q,c.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y);
         const quote=OW.recruitmentQuoteAt(state,0,k,baseCost);
-        const band=logisticsBand(OW.capitalDistanceAt(state,0,k));
+        const band=quote && Number.isFinite(quote.multiplier) ? Math.round((quote.multiplier-1)*10) :
+          logisticsBand(quote && quote.fundingKey ? OW.capitalDistanceFromFundingAt(state,0,k,quote.fundingKey) : 0);
         const radius=s*.39;
         ctx.beginPath();ctx.arc(sp.x,sp.y,radius,0,Math.PI*2);
         ctx.fillStyle=logisticsColor(band);ctx.globalAlpha=.96;ctx.fill();

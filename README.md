@@ -514,3 +514,13 @@ Oil Wars 3 v1.6.15
 
 ## v1.8.4
 - Tower construction cost now includes the same logistics-distance surcharge as unit recruitment, in addition to the cultural multiplier. The UI quote, build action, and AI affordability check use the same calculation.
+
+
+## v1.8.5
+- Recruitment logistics are measured from the capital of the connected treasury that actually funds the purchase. When several adjacent territories could fund a hostile-cell deployment, the chosen affordable treasury determines both culture and logistics pricing. Deployment badges use that same quote.
+- Added regression coverage for capital-adjacent defense: a capital alone contributes strength 1 to adjacent provinces; spearmen can capture those provinces when no stronger adjacent garrison or tower supports them.
+
+
+## v1.8.6
+- Recruitment now compares the established own-territory logistics route with the shortest land route through culturally foreign provinces. A route cell counts as culturally foreign when the recruiting player's titular culture is below 50%; every complete three such cells add 10% to recruitment cost. The cheaper route is selected. Oil cells have no culture and do not count. Tower pricing retains the existing own-territory logistics tariff.
+- When a hostile/neutral deployment can be funded by multiple adjacent connected treasuries, each treasury is evaluated from its own capital and the cheapest affordable quote is selected.
