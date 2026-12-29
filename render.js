@@ -446,6 +446,15 @@
         const g=ctx.createLinearGradient(minX,minY,maxX,maxY);
         g.addColorStop(0,'#2c718e'); g.addColorStop(.48,'#247f9c'); g.addColorStop(1,'#16566f');
         ctx.fillStyle=g;ctx.fillRect(minX,minY,maxX-minX,maxY-minY);
+        // Illustrated lake artwork adds a miniature shoreline and depth while
+        // remaining clipped to the actual connected water cells.
+        const lakeSprites=R.sprites.lakes || [];
+        const lakeSprite=lakeSprites.length ? lakeSprites[Math.floor(hash2(group[0].q,group[0].r)*lakeSprites.length)] : R.sprites.lake;
+        if(lakeSprite && lakeSprite.complete && lakeSprite.naturalWidth){
+          const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+          const iw=Math.max(size*2.4,(maxX-minX)+size*.65), ih=iw*lakeSprite.naturalHeight/lakeSprite.naturalWidth;
+          ctx.globalAlpha=.78;ctx.drawImage(lakeSprite,cx-iw/2,cy-ih/2,iw,ih);ctx.globalAlpha=1;
+        }
         // Broad, continuous current lines share the same world-space phase.
         for(let y=minY-size;y<maxY+size;y+=size*.34){
           ctx.beginPath();
@@ -475,33 +484,21 @@
       } else {
         const g=ctx.createLinearGradient(minX,minY,maxX,maxY);g.addColorStop(0,'#a9b0ad');g.addColorStop(.5,'#777f80');g.addColorStop(1,'#505b60');
         ctx.fillStyle=g;ctx.fillRect(minX,minY,maxX-minX,maxY-minY);
-        // A continuous chain of irregular peaks, not one repeated mountain per hex.
-        const span=Math.max(size*1.2,maxX-minX), step=size*.72, ridge=[];
-        for(let x=minX-size;x<=maxX+size;x+=step){
-          const h=size*(.35+hash2(Math.round(x/step),group[0].q+group[0].r)*.62);
-          ridge.push({x,y:minY+size*.95-h});
-        }
-        ctx.beginPath();ctx.moveTo(ridge[0].x,maxY+size);ctx.lineTo(ridge[0].x,ridge[0].y);
-        for(let i=1;i<ridge.length;i++)ctx.lineTo(ridge[i].x,ridge[i].y);
-        ctx.lineTo(ridge[ridge.length-1].x,maxY+size);ctx.closePath();
-        const rock=ctx.createLinearGradient(minX,minY,maxX,maxY);rock.addColorStop(0,'#d0d0c8');rock.addColorStop(.35,'#858d8d');rock.addColorStop(1,'#465158');ctx.fillStyle=rock;ctx.fill();
-        // Snow caps follow the same continuous ridge line.
-        ctx.beginPath();
-        for(let i=0;i<ridge.length;i++){
-          const p=ridge[i],w=size*(.16+hash2(i,group[0].r)*.12);
-          if(i===0)ctx.moveTo(p.x-w,p.y+size*.22);else ctx.lineTo(p.x-w,p.y+size*.22);
-          ctx.lineTo(p.x,p.y);ctx.lineTo(p.x+w,p.y+size*.23);
-        }
-        ctx.strokeStyle='rgba(245,247,239,.9)';ctx.lineWidth=Math.max(2,size*.075);ctx.lineJoin='round';ctx.stroke();
-        // Broken rock faces and foothill vegetation add painted depth.
-        for(let i=0;i<group.length*2;i++){
-          const x=minX+hash2(i,group[0].q)*Math.max(1,maxX-minX),y=minY+size*.45+hash2(i+4,group[0].r)*Math.max(1,maxY-minY-size*.4);
-          ctx.beginPath();ctx.moveTo(x-size*.09,y+size*.07);ctx.lineTo(x,y-size*.11);ctx.lineTo(x+size*.1,y+size*.07);ctx.closePath();ctx.fillStyle=i%2?'rgba(42,52,58,.38)':'rgba(224,220,201,.28)';ctx.fill();
-        }
-        // Pine silhouettes near the lower edge of the massif.
-        for(let i=0;i<group.length;i++){
-          const x=minX+hash2(i+11,group[0].q)*Math.max(1,maxX-minX),y=maxY-size*(.18+hash2(i,group[0].r)*.2),h=size*(.18+hash2(i+8,group[0].r)*.12);
-          ctx.fillStyle='#294f42';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x-h*.42,y+h*.35);ctx.lineTo(x+h*.42,y+h*.35);ctx.closePath();ctx.fill();
+        // One illustrated massif per connected obstacle group. The procedural
+        // map generation is unchanged; only the rendering varies by group seed.
+        const mountainSprites=R.sprites.mountains || [];
+        const mountainSprite=mountainSprites.length ? mountainSprites[Math.floor(hash2(group[0].q,group[0].r)*mountainSprites.length)] : null;
+        if(mountainSprite && mountainSprite.complete && mountainSprite.naturalWidth){
+          const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+          const iw=Math.max(size*2.7,(maxX-minX)+size*1.25), ih=iw*mountainSprite.naturalHeight/mountainSprite.naturalWidth;
+          ctx.globalAlpha=.96;ctx.drawImage(mountainSprite,cx-iw/2,cy-ih*.62,iw,ih);ctx.globalAlpha=1;
+        } else {
+          const step=size*.72,ridge=[];
+          for(let x=minX-size;x<=maxX+size;x+=step){const h=size*(.35+hash2(Math.round(x/step),group[0].q+group[0].r)*.62);ridge.push({x,y:minY+size*.95-h});}
+          ctx.beginPath();ctx.moveTo(ridge[0].x,maxY+size);ctx.lineTo(ridge[0].x,ridge[0].y);
+          for(let i=1;i<ridge.length;i++)ctx.lineTo(ridge[i].x,ridge[i].y);
+          ctx.lineTo(ridge[ridge.length-1].x,maxY+size);ctx.closePath();
+          const rock=ctx.createLinearGradient(minX,minY,maxX,maxY);rock.addColorStop(0,'#d0d0c8');rock.addColorStop(.35,'#858d8d');rock.addColorStop(1,'#465158');ctx.fillStyle=rock;ctx.fill();
         }
       }
       ctx.restore();
@@ -567,6 +564,16 @@
       ctx.fillStyle = TERRAIN[biome]; ctx.fill();
       ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96);ctx.clip();
       const seed=hash2(c.q,c.r);
+      // Hand-painted terrain miniatures: clipped to each hex so political
+      // borders and ownership tint remain fully legible above the artwork.
+      const artKey = biome === 'mountain' ? 'mountain' : biome === 'forest' ? 'forest' : (biome === 'plain' ? 'field' : null);
+      const art = artKey && R.sprites[artKey];
+      if (art && art.complete && art.naturalWidth) {
+        const artW=s*1.72, artH=artW*art.naturalHeight/art.naturalWidth;
+        ctx.globalAlpha=biome==='plain'?.72:.88;
+        ctx.drawImage(art,sp.x-artW/2,sp.y-artH*.58,artW,artH);
+        ctx.globalAlpha=1;
+      }
       // painted terrain details are deliberately restrained so pieces remain legible
       if (biome === "forest") {
         for(let i=0;i<3;i++){const dx=(hash2(c.q+i+2,c.r)*.62-.31)*s,dy=(hash2(c.q,c.r+i+5)*.42-.21)*s;
@@ -854,6 +861,9 @@
       if (typeof Image !== "undefined") {
         ["peasant","spearman","knight","paladin"].forEach((name,i)=>{ const im=new Image(); im.onload=requestDraw; im.src="./"+name+".png"; R.sprites[i+1]=im; });
         const capitalImage=new Image(); capitalImage.onload=requestDraw; capitalImage.src="./capital.png"; R.sprites.capital=capitalImage;
+        [["mountain","terrain-mountain.png"],["lake","terrain-lake.png"],["field","terrain-field.png"],["forest","terrain-forest.png"]].forEach(([key,file])=>{const im=new Image();im.onload=requestDraw;im.src="./"+file;R.sprites[key]=im;});
+        R.sprites.mountains=[];R.sprites.lakes=[];
+        for(let i=1;i<=4;i++){const m=new Image();m.onload=requestDraw;m.src="./terrain-mountain-"+i+".png";R.sprites.mountains.push(m);const l=new Image();l.onload=requestDraw;l.src="./terrain-lake-"+i+".png";R.sprites.lakes.push(l);}
       }
       R.hooks = hooks || {};
       bind();
