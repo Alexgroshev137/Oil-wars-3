@@ -834,7 +834,7 @@
       }
     }
     OW.syncEconomies(state);
-    OW.checkConnectedTerritorySolvency(state);
+    // Connectivity changes are settled at the end of the active turn, not mid-turn.
     afterAction(state);
     return { ok:true };
   };
@@ -932,7 +932,7 @@
       }
     }
     OW.syncEconomies(state);
-    OW.checkConnectedTerritorySolvency(state);
+    // Connectivity changes are settled at the end of the active turn, not mid-turn.
     afterAction(state);
     return { ok: true };
   };
@@ -987,33 +987,6 @@
     };
   };
 
-  /* Recheck every connected territory immediately after an action that can
-     change ownership/connectivity. This deliberately reuses the same forecast
-     and solvency rule as normal round settlement; there is no enclosure-specific
-     path. Income is considered for affordability but is NOT credited here. */
-  OW.checkConnectedTerritorySolvency = function (state) {
-    for (const player of state.players) {
-      if (!player || !player.alive) continue;
-      const forecast = OW.economyForecast(state, player.id, true);
-      for (const e of forecast.components) {
-        if (e.canMaintainArmy) continue;
-        let lost = 0;
-        for (const k of e.keys) {
-          const cell = state.cells[k];
-          if (cell.army) { lost += cell.army.str; cell.army = null; }
-        }
-        if (lost) OW.log(state, "warn", player.name + ": армия распущена на отдельной связной территории (" +
-          e.keys.length + " пров., казна " + e.currentGold + ", доход " + e.income.toFixed(2) +
-          ", содержание " + e.requiredUpkeep.toFixed(2) + "). Башни сохранены.");
-        // As in the regular settlement, insolvency clears the component treasury.
-        // Do not add the forecast income here: it is only a solvency test.
-        state.economies[e.id] = 0;
-      }
-      player.gold = Object.keys(state.economies).filter(k => k.startsWith(player.id + ':'))
-        .reduce((sum, key) => sum + (Number(state.economies[key]) || 0), 0);
-    }
-  };
-
   OW.applyRoundEconomy = function (state, pid) {
     const p = state.players[pid], forecast = OW.economyForecast(state, pid, false);
     for (const e of forecast.components) {
@@ -1035,6 +1008,18 @@
     p.gold = Object.keys(state.economies).filter(k => k.startsWith(pid + ':')).reduce((v,k) => v + state.economies[k], 0);
     p.lastEconomy = { income: forecast.income, upkeep: forecast.upkeep };
     return p.lastEconomy;
+  };
+
+  // Settle each faction exactly once in a round, immediately before its own turn.
+  // Ownership changes during another faction's turn only affect the next settlement.
+  OW.settlePlayerTurnEconomy = function (state, pid) {
+    if (!state.economySettledRound || typeof state.economySettledRound !== "object") {
+      state.economySettledRound = {};
+    }
+    if (Number(state.economySettledRound[pid]) === Number(state.round)) return false;
+    OW.applyRoundEconomy(state, pid);
+    state.economySettledRound[pid] = state.round;
+    return true;
   };
 
     /* Independent cultural revolts: each empty foreign province rolls once per round.
@@ -1090,30 +1075,27 @@
         const c = state.cells[k];
         if (c.army) c.army.moved = false;
       }
-      // Each faction receives income and pays upkeep together immediately
-      // before its own actions, using the same calculation.
+      // Each faction is settled exactly once immediately before its own turn.
       OW.log(state, "info", "—— Раунд " + state.round + " ——");
       const order = OW.shuffle(state.players.filter((p) => p.isAI && p.alive).map((p) => p.id), Math.random);
-      // Settle each AI's economy immediately BEFORE its own turn. An army must
-      // not capture territory and then be dissolved by the same round's upkeep;
-      // it gets the same sequence as the human: upkeep first, actions second.
-      // Re-sync before every AI because earlier AI turns may split/reconnect land.
+      // An AI pays before acting. If an earlier faction splits its territory,
+      // the new component balances are evaluated here, not during the attack.
       for (const pid of order) {
         if (state.phase === "over") break;
         const p = state.players[pid];
-        if (p && p.alive) OW.applyRoundEconomy(state, pid);
+        if (p && p.alive) OW.settlePlayerTurnEconomy(state, pid);
         if (state.phase !== "over" && p && p.alive) OW.aiTurn(state, pid);
       }
-      // The human player's income and upkeep are settled immediately before
-      // control is returned, using the same calculation as every AI faction.
+      // Revolts can also change connectivity. Resolve them BEFORE the human's
+      // settlement so the human's complete current map is checked at turn start.
+      // Newly created rebel peasants remain marked moved and cannot act now.
+      if (state.phase !== "over") OW.resolveRevolts(state);
+      // The human's economy is settled last, immediately before control returns.
       if (state.phase !== "over") {
         for (const p of state.players) {
-          if (p.alive && !p.isAI) OW.applyRoundEconomy(state, p.id);
+          if (p.alive && !p.isAI) OW.settlePlayerTurnEconomy(state, p.id);
         }
-        OW.syncEconomies(state);
       }
-      // Revolts happen after settlement; new peasants stand still this turn.
-      if (state.phase !== "over") OW.resolveRevolts(state);
       if (state.phase !== "over") state.phase = "player";
     }
     state.selected = null;
