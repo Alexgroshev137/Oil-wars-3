@@ -8,7 +8,7 @@
   };
   // Oblique 2.5D board projection: compress depth and shear the far axis.
   // Upright sprites remain vertical while hex tiles themselves are tilted.
-  const PROJ_X = 0, PROJ_Y = 0.88;
+  const PROJ_X = 0, PROJ_Y = 0.93;
   function hash2(q, r) {
     const v = Math.sin(q * 127.1 + r * 311.7 + q * r * 17.13) * 43758.5453;
     return v - Math.floor(v);
