@@ -596,6 +596,47 @@
     }
   }
 
+
+  // Foreground rock lips are drawn after armies: low relief mountains should
+  // occlude the lower part of pieces standing on/behind the near edge.
+  // This is a shallow cliff, not a tall mountain wall.
+  function drawMountainForeground(ctx, state, size) {
+    const obstacles = (state.obstacles || []).filter(o => o.type === 'mountain');
+    if (!obstacles.length) return;
+    const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
+    const edgePairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]];
+    const faces = [];
+    for (const o of obstacles) {
+      const p = OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX), sp = toScreen(p.x,p.y);
+      const corners = screenHexCorners(sp.x,sp.y,size*.96);
+      const ns = OW.hex.neighbors(o.q,o.r);
+      for (let d=0; d<6; d++) {
+        const n = byKey.get(ns[d].key);
+        if (n) continue;
+        const pair=edgePairs[d], a=corners[pair[0]], b=corners[pair[1]];
+        // Only the two front-facing edges create a foreground lip.
+        if ((a.y+b.y)*.5 < sp.y + size*.12) continue;
+        faces.push({depth:(a.y+b.y)*.5,a,b,drop:size*.34});
+      }
+    }
+    faces.sort((a,b)=>a.depth-b.depth);
+    ctx.save(); ctx.lineJoin='round';
+    for (const f of faces) {
+      const {a,b,drop}=f;
+      ctx.beginPath();
+      ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+      ctx.lineTo(b.x,b.y+drop); ctx.lineTo(a.x,a.y+drop);
+      ctx.closePath();
+      const g=ctx.createLinearGradient(0,a.y,0,a.y+drop);
+      g.addColorStop(0,'#7c8585'); g.addColorStop(.28,'#596467'); g.addColorStop(1,'#343f44');
+      ctx.fillStyle=g; ctx.fill();
+      ctx.strokeStyle='rgba(25,34,37,.72)'; ctx.lineWidth=Math.max(1.2,size*.025); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+      ctx.strokeStyle='rgba(224,225,211,.72)'; ctx.lineWidth=Math.max(1.4,size*.045); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function logisticsBand(distance) { return Math.floor(Math.max(0,distance) / 3); }
   function logisticsColor(band) {
     const hue = Math.max(0, 120 - band * 17);
@@ -729,6 +770,10 @@
       if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
     }
 
+
+    // Low mountain front faces occlude the lower part of nearby units,
+    // creating the requested terrain-over-unit depth without increasing peak height.
+    drawMountainForeground(ctx, state, s);
 
     // Culture markers are drawn last, in front of capitals and other large pieces.
     // Culture markers: segmented by foreign cultures; size follows total foreign share.
