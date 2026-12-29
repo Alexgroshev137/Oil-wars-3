@@ -8,7 +8,7 @@
   };
   // Oblique 2.5D board projection: compress depth and shear the far axis.
   // Upright sprites remain vertical while hex tiles themselves are tilted.
-  const PROJ_X = 0, PROJ_Y = 0.68;
+  const PROJ_X = 0, PROJ_Y = 0.78;
   function hash2(q, r) {
     const v = Math.sin(q * 127.1 + r * 311.7 + q * r * 17.13) * 43758.5453;
     return v - Math.floor(v);
@@ -446,6 +446,46 @@
 
   // Paint connected obstacle groups as one continuous landform. Political cell
   // borders are drawn later, so the terrain artwork itself never repeats per hex.
+
+  // Raised perimeter of the hex-board: the map reads as a physical tabletop
+  // diorama instead of a flat canvas. Side faces are painted before the tops.
+  function drawBoardSides(ctx, state, size) {
+    const dirs = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+    const edgePairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]];
+    const faces = [];
+    for (const key of state.cellList) {
+      const cell = state.cells[key];
+      const p = OW.hex.pixel(cell.q, cell.r, OW.C.BASE_HEX);
+      const sp = toScreen(p.x, p.y);
+      const corners = screenHexCorners(sp.x, sp.y, size * .96);
+      const neighbours = OW.hex.neighbors(cell.q, cell.r);
+      for (let d=0; d<6; d++) {
+        if (state.cells[neighbours[d].key]) continue;
+        const [ia,ib] = edgePairs[d], a=corners[ia], b=corners[ib];
+        const drop = Math.max(5, size * .34);
+        const owner = cell.owner >= 0 ? state.players[cell.owner] : null;
+        const base = owner ? owner.color : (cell.oil ? '#9a7040' : '#81745d');
+        faces.push({ depth:(a.y+b.y)*.5, a,b,drop,base });
+      }
+    }
+    faces.sort((a,b)=>a.depth-b.depth);
+    ctx.save(); ctx.lineJoin='round';
+    for (const f of faces) {
+      const dark = shade(f.base, .58);
+      ctx.beginPath();
+      ctx.moveTo(f.a.x,f.a.y); ctx.lineTo(f.b.x,f.b.y);
+      ctx.lineTo(f.b.x,f.b.y+f.drop); ctx.lineTo(f.a.x,f.a.y+f.drop);
+      ctx.closePath();
+      ctx.fillStyle=dark; ctx.fill();
+      ctx.strokeStyle='rgba(28,35,31,.62)';
+      ctx.lineWidth=Math.max(1,size*.025); ctx.stroke();
+      // Narrow sunlit bevel along the upper rim.
+      ctx.beginPath(); ctx.moveTo(f.a.x,f.a.y); ctx.lineTo(f.b.x,f.b.y);
+      ctx.strokeStyle='rgba(255,244,198,.42)'; ctx.lineWidth=Math.max(1,size*.035); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawObstacleGroups(ctx, state, size) {
     const obstacles = state.obstacles || [];
     const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
@@ -602,6 +642,8 @@
     const sel = state.selected ? state.cells[state.selected] : null;
     const selArmy = sel && sel.owner === 0 && sel.army && !sel.army.moved ? sel.army : null;
 
+    // Physical cliff edge first, then elevated/recessed terrain formations.
+    drawBoardSides(ctx, state, s);
     // Connected mountains and lakes are painted as continuous landforms.
     drawObstacleGroups(ctx, state, s);
     for (const k of state.cellList) {
