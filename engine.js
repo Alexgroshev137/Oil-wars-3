@@ -834,7 +834,7 @@
       }
     }
     OW.syncEconomies(state);
-    // Connectivity changes are settled at the end of the active turn, not mid-turn.
+    OW.checkConnectedTerritorySolvency(state);
     afterAction(state);
     return { ok:true };
   };
@@ -932,7 +932,7 @@
       }
     }
     OW.syncEconomies(state);
-    // Connectivity changes are settled at the end of the active turn, not mid-turn.
+    OW.checkConnectedTerritorySolvency(state);
     afterAction(state);
     return { ok: true };
   };
@@ -985,6 +985,33 @@
       upkeep: rows.reduce((n,e) => n + e.upkeep, 0),
       delta: rows.reduce((n,e) => n + e.delta, 0)
     };
+  };
+
+  /* Recheck every connected territory immediately after an action that can
+     change ownership/connectivity. This deliberately reuses the same forecast
+     and solvency rule as normal round settlement; there is no enclosure-specific
+     path. Income is considered for affordability but is NOT credited here. */
+  OW.checkConnectedTerritorySolvency = function (state) {
+    for (const player of state.players) {
+      if (!player || !player.alive) continue;
+      const forecast = OW.economyForecast(state, player.id, true);
+      for (const e of forecast.components) {
+        if (e.canMaintainArmy) continue;
+        let lost = 0;
+        for (const k of e.keys) {
+          const cell = state.cells[k];
+          if (cell.army) { lost += cell.army.str; cell.army = null; }
+        }
+        if (lost) OW.log(state, "warn", player.name + ": армия распущена на отдельной связной территории (" +
+          e.keys.length + " пров., казна " + e.currentGold + ", доход " + e.income.toFixed(2) +
+          ", содержание " + e.requiredUpkeep.toFixed(2) + "). Башни сохранены.");
+        // As in the regular settlement, insolvency clears the component treasury.
+        // Do not add the forecast income here: it is only a solvency test.
+        state.economies[e.id] = 0;
+      }
+      player.gold = Object.keys(state.economies).filter(k => k.startsWith(player.id + ':'))
+        .reduce((sum, key) => sum + (Number(state.economies[key]) || 0), 0);
+    }
   };
 
   OW.applyRoundEconomy = function (state, pid) {
