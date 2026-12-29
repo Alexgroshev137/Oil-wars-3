@@ -453,6 +453,27 @@
       const points = group.map(o => { const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX); return toScreen(p.x,p.y); });
       const minX=Math.min(...points.map(p=>p.x))-size*1.1, maxX=Math.max(...points.map(p=>p.x))+size*1.1;
       const minY=Math.min(...points.map(p=>p.y))-size*1.1, maxY=Math.max(...points.map(p=>p.y))+size*1.1;
+      // 2.5D relief: extrude the exposed hex edges before painting the top
+      // surface. Mountains rise above the board; lakes are recessed below it.
+      // The logical hex coordinates and all gameplay rules remain untouched.
+      const edgePairs=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]];
+      const relief=type==='mountain' ? size*.72 : size*.24;
+      const wallColor=type==='mountain' ? ['#596267','#414b50','#303a40'] : ['#174d63','#123e52','#0c3042'];
+      ctx.save(); ctx.lineJoin='round';
+      for(const o of group){
+        const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=OW.hex.corners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
+        for(let d=0;d<6;d++){
+          const neighbour=byKey.get(ns[d].key);
+          if(neighbour && neighbour.type===type) continue;
+          const pair=edgePairs[d],a=corners[pair[0]],b=corners[pair[1]];
+          const lowerA={x:a.x,y:a.y+relief},lowerB={x:b.x,y:b.y+relief};
+          ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(lowerB.x,lowerB.y);ctx.lineTo(lowerA.x,lowerA.y);ctx.closePath();
+          const shade=(d===1||d===2)?0:(d===4||d===5)?2:1;
+          ctx.fillStyle=wallColor[shade];ctx.fill();
+          ctx.strokeStyle=type==='mountain'?'rgba(20,29,33,.58)':'rgba(5,35,48,.65)';ctx.lineWidth=Math.max(1,size*.025);ctx.stroke();
+        }
+      }
+      ctx.restore();
       ctx.save();
       ctx.beginPath();
       for (const p of points) { const corners=OW.hex.corners(p.x,p.y,size*.96); ctx.moveTo(corners[0].x,corners[0].y); for(let i=1;i<6;i++)ctx.lineTo(corners[i].x,corners[i].y);ctx.closePath(); }

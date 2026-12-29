@@ -1,4 +1,11 @@
-# Oil Wars 3 — v1.10.9
+# Oil Wars 3 — v1.10.10
+
+## Visual prototype: pseudo-isometric terrain relief
+- Added 2.5D extruded side faces along exposed edges of mountain obstacle groups.
+- Added recessed side walls around lake obstacle groups.
+- Preserved the existing hex coordinates, map generation, movement, combat and ownership rules.
+- This is a first-pass visual prototype; check the relief at multiple zoom levels and on mobile before treating it as final.
+
 
 ## Визуальные улучшения ландшафта
 - Равнины используют общую бесшовную текстуру, привязанную к координатам карты: рисунок травы, цветов и камней непрерывен через границы гексов и больше не выглядит отдельной картинкой в каждой клетке.
