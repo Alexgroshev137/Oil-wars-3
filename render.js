@@ -604,7 +604,7 @@
     // Repaint the lower foreground of each mountain massif after units.
     // The upper peaks stay behind the board; only the near slopes/ridge base
     // overlap cells and the lower legs of units behind the massif.
-    const obstacles = (state.obstacles || []).filter(o => o.type === 'mountain');
+    const obstacles = (state.obstacles || []).filter(o => o.type === 'cliff');
     if (!obstacles.length) return;
     const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
     const seen = new Set();

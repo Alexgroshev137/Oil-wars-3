@@ -1,4 +1,4 @@
-# Oil Wars 3 — v1.10.17
+# Oil Wars 3 — v1.10.18
 
 ## Visual prototype: pseudo-isometric terrain relief
 - Added 2.5D extruded side faces along exposed edges of mountain obstacle groups.
