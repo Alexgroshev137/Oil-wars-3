@@ -6,6 +6,9 @@
     plain: "#719B61", desert: "#B7A16F", mountain: "#85827B",
     forest: "#71958D", special: "#A28B80"
   };
+  // Oblique 2.5D board projection: compress depth and shear the far axis.
+  // Upright sprites remain vertical while hex tiles themselves are tilted.
+  const PROJ_X = 0.22, PROJ_Y = 0.72;
   function hash2(q, r) {
     const v = Math.sin(q * 127.1 + r * 311.7 + q * r * 17.13) * 43758.5453;
     return v - Math.floor(v);
@@ -44,16 +47,16 @@
     return meadowPattern;
   }
 
+  function projectWorld(x, y) { return { x: x + y * PROJ_X, y: y * PROJ_Y }; }
   function computeBounds(state) {
     const s = OW.C.BASE_HEX;
     let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    const include = (x,y) => { const p=projectWorld(x,y); minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y); };
     for (const k of state.cellList) {
-      const c = state.cells[k];
-      const p = OW.hex.pixel(c.q, c.r, s);
-      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      const c = state.cells[k], p = OW.hex.pixel(c.q, c.r, s);
+      for (const v of OW.hex.corners(p.x,p.y,s*1.1)) include(v.x,v.y);
     }
-    for (const o of (state.obstacles || [])) { const p=OW.hex.pixel(o.q,o.r,s); minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y); }
+    for (const o of (state.obstacles || [])) { const p=OW.hex.pixel(o.q,o.r,s); for(const v of OW.hex.corners(p.x,p.y,s*1.5)) include(v.x,v.y); }
     return { minX, maxX, minY, maxY };
   }
 
@@ -109,10 +112,15 @@
   }
 
   function toWorld(sx, sy) {
-    return { x: (sx - R.view.ox) / R.view.scale, y: (sy - R.view.oy) / R.view.scale };
+    const px=(sx-R.view.ox)/R.view.scale, py=(sy-R.view.oy)/R.view.scale;
+    const y=py/PROJ_Y; return { x:px-PROJ_X*y, y };
   }
   function toScreen(wx, wy) {
-    return { x: wx * R.view.scale + R.view.ox, y: wy * R.view.scale + R.view.oy };
+    const p=projectWorld(wx,wy);
+    return { x:p.x*R.view.scale+R.view.ox, y:p.y*R.view.scale+R.view.oy };
+  }
+  function screenHexCorners(cx, cy, size) {
+    return OW.hex.corners(0,0,size).map(v=>({x:cx+(v.x+v.y*PROJ_X),y:cy+v.y*PROJ_Y}));
   }
   function hexAt(sx, sy) {
     const state = OW.state;
@@ -148,7 +156,7 @@
 
   /* ---------------- drawing ---------------- */
   function hexPath(ctx, cx, cy, s) {
-    const pts = OW.hex.corners(cx, cy, s);
+    const pts = screenHexCorners(cx, cy, s);
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < 6; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -461,7 +469,7 @@
       const wallColor=type==='mountain' ? ['#596267','#414b50','#303a40'] : ['#174d63','#123e52','#0c3042'];
       ctx.save(); ctx.lineJoin='round';
       for(const o of group){
-        const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=OW.hex.corners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
+        const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=screenHexCorners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
         for(let d=0;d<6;d++){
           const neighbour=byKey.get(ns[d].key);
           if(neighbour && neighbour.type===type) continue;
@@ -476,7 +484,7 @@
       ctx.restore();
       ctx.save();
       ctx.beginPath();
-      for (const p of points) { const corners=OW.hex.corners(p.x,p.y,size*.96); ctx.moveTo(corners[0].x,corners[0].y); for(let i=1;i<6;i++)ctx.lineTo(corners[i].x,corners[i].y);ctx.closePath(); }
+      for (const p of points) { const corners=screenHexCorners(p.x,p.y,size*.96); ctx.moveTo(corners[0].x,corners[0].y); for(let i=1;i<6;i++)ctx.lineTo(corners[i].x,corners[i].y);ctx.closePath(); }
       ctx.clip();
       if (type === 'water') {
         const g=ctx.createLinearGradient(minX,minY,maxX,maxY);
@@ -509,7 +517,7 @@
         ctx.restore(); ctx.save();
         ctx.lineJoin='round';ctx.lineCap='round';
         for(const o of group){
-          const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=OW.hex.corners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
+          const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=screenHexCorners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
           for(let d=0;d<6;d++)if(!byKey.has(ns[d].key)||byKey.get(ns[d].key).type!=='water'){
             const pair=[[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]][d],a=corners[pair[0]],b=corners[pair[1]];
             // Layered soft shoreline: dark wet edge, broad sandy transition and foam highlight.
@@ -565,7 +573,7 @@
       if (!Number.isFinite(d)) continue;
       const band=logisticsBand(d);
       if (band===0 || d%5!==0) continue;
-      const p=OW.hex.pixel(cell.q,cell.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y), corners=OW.hex.corners(sp.x,sp.y,s);
+      const p=OW.hex.pixel(cell.q,cell.r,OW.C.BASE_HEX), sp=toScreen(p.x,p.y), corners=screenHexCorners(sp.x,sp.y,s);
       for(let i=0;i<6;i++) {
         const dir=dirs[i], nk=OW.hex.key(cell.q+dir[0],cell.r+dir[1]), other=state.cells[nk];
         const od=other?distAt(other):Infinity, ob=Number.isFinite(od)?logisticsBand(od):Infinity;
@@ -930,8 +938,9 @@
       const cell = OW.state && OW.state.cells[key];
       if (!cell || !R.W || !R.H) return false;
       const point = OW.hex.pixel(cell.q, cell.r, OW.C.BASE_HEX);
-      R.view.ox = R.W / 2 - point.x * R.view.scale;
-      R.view.oy = R.H / 2 - point.y * R.view.scale;
+      const projected=projectWorld(point.x,point.y);
+      R.view.ox = R.W / 2 - projected.x * R.view.scale;
+      R.view.oy = R.H / 2 - projected.y * R.view.scale;
       clampCamera();
       requestDraw();
       return true;
