@@ -8,7 +8,7 @@
   };
   // Oblique 2.5D board projection: compress depth and shear the far axis.
   // Upright sprites remain vertical while hex tiles themselves are tilted.
-  const PROJ_X = 0.22, PROJ_Y = 0.72;
+  const PROJ_X = 0, PROJ_Y = 0.68;
   function hash2(q, r) {
     const v = Math.sin(q * 127.1 + r * 311.7 + q * r * 17.13) * 43758.5453;
     return v - Math.floor(v);
@@ -47,7 +47,9 @@
     return meadowPattern;
   }
 
-  function projectWorld(x, y) { return { x: x + y * PROJ_X, y: y * PROJ_Y }; }
+  // Tilt the board away from the player: compress only the far/near axis.
+  // No horizontal shear, so columns remain vertical on screen.
+  function projectWorld(x, y) { return { x, y: y * PROJ_Y }; }
   function computeBounds(state) {
     const s = OW.C.BASE_HEX;
     let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
@@ -113,14 +115,14 @@
 
   function toWorld(sx, sy) {
     const px=(sx-R.view.ox)/R.view.scale, py=(sy-R.view.oy)/R.view.scale;
-    const y=py/PROJ_Y; return { x:px-PROJ_X*y, y };
+    const y=py/PROJ_Y; return { x:px, y };
   }
   function toScreen(wx, wy) {
     const p=projectWorld(wx,wy);
     return { x:p.x*R.view.scale+R.view.ox, y:p.y*R.view.scale+R.view.oy };
   }
   function screenHexCorners(cx, cy, size) {
-    return OW.hex.corners(0,0,size).map(v=>({x:cx+(v.x+v.y*PROJ_X),y:cy+v.y*PROJ_Y}));
+    return OW.hex.corners(0,0,size).map(v=>({x:cx+v.x,y:cy+v.y*PROJ_Y}));
   }
   function hexAt(sx, sy) {
     const state = OW.state;
@@ -146,10 +148,13 @@
     const v = R.view;
     const minS = v.fitScale * 0.55, maxS = 4;
     const ns = OW.clamp(v.scale * factor, minS, maxS);
-    const w = toWorld(sx, sy);
+    const projected = {
+      x: (sx - v.ox) / v.scale,
+      y: (sy - v.oy) / v.scale
+    };
     v.scale = ns;
-    v.ox = sx - w.x * ns;
-    v.oy = sy - w.y * ns;
+    v.ox = sx - projected.x * ns;
+    v.oy = sy - projected.y * ns;
     clampCamera();
     requestDraw();
   }
