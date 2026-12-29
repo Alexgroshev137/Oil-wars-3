@@ -601,38 +601,73 @@
   // occlude the lower part of pieces standing on/behind the near edge.
   // This is a shallow cliff, not a tall mountain wall.
   function drawMountainForeground(ctx, state, size) {
+    // Repaint the lower foreground of each mountain massif after units.
+    // The upper peaks stay behind the board; only the near slopes/ridge base
+    // overlap cells and the lower legs of units behind the massif.
     const obstacles = (state.obstacles || []).filter(o => o.type === 'mountain');
     if (!obstacles.length) return;
     const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
+    const seen = new Set();
+    const dirs = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
     const edgePairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]];
-    const faces = [];
-    for (const o of obstacles) {
-      const p = OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX), sp = toScreen(p.x,p.y);
-      const corners = screenHexCorners(sp.x,sp.y,size*.96);
-      const ns = OW.hex.neighbors(o.q,o.r);
-      for (let d=0; d<6; d++) {
-        const n = byKey.get(ns[d].key);
-        if (n) continue;
-        const pair=edgePairs[d], a=corners[pair[0]], b=corners[pair[1]];
-        // Only the two front-facing edges create a foreground lip.
-        if ((a.y+b.y)*.5 < sp.y + size*.12) continue;
-        faces.push({depth:(a.y+b.y)*.5,a,b,drop:size*.34});
+    const groups = [];
+    for (const first of obstacles) {
+      const firstKey=OW.hex.key(first.q,first.r);
+      if (seen.has(firstKey)) continue;
+      const group=[], stack=[first]; seen.add(firstKey);
+      while(stack.length) {
+        const o=stack.pop(); group.push(o);
+        for(const [dq,dr] of dirs) {
+          const n=byKey.get(OW.hex.key(o.q+dq,o.r+dr));
+          if(n && !seen.has(OW.hex.key(n.q,n.r))) {
+            seen.add(OW.hex.key(n.q,n.r)); stack.push(n);
+          }
+        }
       }
+      groups.push(group);
     }
-    faces.sort((a,b)=>a.depth-b.depth);
-    ctx.save(); ctx.lineJoin='round';
-    for (const f of faces) {
-      const {a,b,drop}=f;
-      ctx.beginPath();
-      ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
-      ctx.lineTo(b.x,b.y+drop); ctx.lineTo(a.x,a.y+drop);
-      ctx.closePath();
-      const g=ctx.createLinearGradient(0,a.y,0,a.y+drop);
-      g.addColorStop(0,'#7c8585'); g.addColorStop(.28,'#596467'); g.addColorStop(1,'#343f44');
-      ctx.fillStyle=g; ctx.fill();
-      ctx.strokeStyle='rgba(25,34,37,.72)'; ctx.lineWidth=Math.max(1.2,size*.025); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
-      ctx.strokeStyle='rgba(224,225,211,.72)'; ctx.lineWidth=Math.max(1.4,size*.045); ctx.stroke();
+    ctx.save();
+    for (const group of groups) {
+      const points=group.map(o=>{const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX);return toScreen(p.x,p.y);});
+      const minX=Math.min(...points.map(p=>p.x))-size*1.1;
+      const maxX=Math.max(...points.map(p=>p.x))+size*1.1;
+      const minY=Math.min(...points.map(p=>p.y))-size*1.1;
+      const maxY=Math.max(...points.map(p=>p.y))+size*1.1;
+      const mountainSprites=R.sprites.mountains || [];
+      const sprite=mountainSprites.length
+        ? mountainSprites[Math.floor(hash2(group[0].q,group[0].r)*mountainSprites.length)]
+        : null;
+      if (sprite && sprite.complete && sprite.naturalWidth) {
+        const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+        const iw=Math.max(size*2.7,(maxX-minX)+size*1.25);
+        const ih=iw*sprite.naturalHeight/sprite.naturalWidth;
+        const dx=cx-iw/2, dy=cy-ih*.62;
+        // Keep only the near foothills: this is the visual occluder.
+        // It intentionally hides the feet/lower legs, not the whole unit.
+        const cutY=dy+ih*.57;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(dx-size*.08,cutY,iw+size*.16,dy+ih-cutY+size*.12);
+        ctx.clip();
+        ctx.globalAlpha=.98;
+        ctx.drawImage(sprite,dx,dy,iw,ih);
+        ctx.restore();
+      } else {
+        // Fallback: a shallow shaded near-side rock ledge.
+        for(const o of group) {
+          const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y);
+          const corners=screenHexCorners(sp.x,sp.y,size*.96);
+          for(let d=0;d<6;d++) {
+            const a=corners[d],b=corners[(d+1)%6];
+            if((a.y+b.y)*.5 < sp.y+size*.12) continue;
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+            ctx.lineTo(b.x,b.y+size*.22);ctx.lineTo(a.x,a.y+size*.22);ctx.closePath();
+            const g=ctx.createLinearGradient(0,a.y,0,a.y+size*.22);
+            g.addColorStop(0,'#7c8585');g.addColorStop(1,'#343f44');
+            ctx.fillStyle=g;ctx.fill();
+          }
+        }
+      }
     }
     ctx.restore();
   }
