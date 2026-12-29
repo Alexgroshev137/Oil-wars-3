@@ -644,10 +644,10 @@
         const dx=cx-iw/2, dy=cy-ih*.62;
         // Keep only the near foothills: this is the visual occluder.
         // It intentionally hides the feet/lower legs, not the whole unit.
-        const cutY=dy+ih*.57;
+        const cutY=dy+ih*.39;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(dx-size*.08,cutY,iw+size*.16,dy+ih-cutY+size*.12);
+        ctx.rect(dx-size*.10,cutY,iw+size*.20,dy+ih-cutY+size*.16);
         ctx.clip();
         ctx.globalAlpha=.98;
         ctx.drawImage(sprite,dx,dy,iw,ih);
