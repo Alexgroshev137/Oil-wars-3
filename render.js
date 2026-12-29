@@ -29,6 +29,21 @@
     bounds: null, sprites: {}, deployCache: { state: null, mode: null, targets: [] },
   };
 
+  // One world-aligned meadow texture is shared by every plain hex. This avoids
+  // the old "picture pasted into each cell" look and keeps texture continuous
+  // across political boundaries and at every zoom level.
+  let meadowPattern = null, meadowPatternScale = 0;
+  function getMeadowPattern(ctx, size) {
+    const img = R.sprites.meadow;
+    if (!img || !img.complete || !img.naturalWidth) return null;
+    const scale = Math.max(.12, Math.min(.72, size * 2.15 / img.naturalWidth));
+    if (!meadowPattern) meadowPattern = ctx.createPattern(img, 'repeat');
+    if (meadowPattern && meadowPattern.setTransform && typeof DOMMatrix !== 'undefined' && Math.abs(scale-meadowPatternScale)>.001) {
+      meadowPattern.setTransform(new DOMMatrix().scale(scale)); meadowPatternScale = scale;
+    }
+    return meadowPattern;
+  }
+
   function computeBounds(state) {
     const s = OW.C.BASE_HEX;
     let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
@@ -476,8 +491,10 @@
           const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y),corners=OW.hex.corners(sp.x,sp.y,size*.96),ns=OW.hex.neighbors(o.q,o.r);
           for(let d=0;d<6;d++)if(!byKey.has(ns[d].key)||byKey.get(ns[d].key).type!=='water'){
             const pair=[[0,1],[5,0],[4,5],[3,4],[2,3],[1,2]][d],a=corners[pair[0]],b=corners[pair[1]];
-            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(20,65,68,.8)';ctx.lineWidth=Math.max(2,size*.075);ctx.stroke();
-            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(197,184,139,.8)';ctx.lineWidth=Math.max(1,size*.025);ctx.stroke();
+            // Layered soft shoreline: dark wet edge, broad sandy transition and foam highlight.
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(15,57,62,.72)';ctx.lineWidth=Math.max(3,size*.16);ctx.stroke();
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(205,190,143,.88)';ctx.lineWidth=Math.max(2,size*.105);ctx.stroke();
+            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(225,219,181,.72)';ctx.lineWidth=Math.max(1,size*.035);ctx.stroke();
           }
         }
         ctx.restore();
@@ -564,30 +581,39 @@
       ctx.fillStyle = TERRAIN[biome]; ctx.fill();
       ctx.save(); hexPath(ctx,sp.x,sp.y,s*.96);ctx.clip();
       const seed=hash2(c.q,c.r);
-      // Hand-painted terrain miniatures: clipped to each hex so political
-      // borders and ownership tint remain fully legible above the artwork.
-      const artKey = biome === 'mountain' ? 'mountain' : biome === 'forest' ? 'forest' : (biome === 'plain' ? 'field' : null);
-      const art = artKey && R.sprites[artKey];
-      if (art && art.complete && art.naturalWidth) {
-        const artW=s*1.72, artH=artW*art.naturalHeight/art.naturalWidth;
-        ctx.globalAlpha=biome==='plain'?.72:.88;
-        ctx.drawImage(art,sp.x-artW/2,sp.y-artH*.58,artW,artH);
-        ctx.globalAlpha=1;
-      }
-      // painted terrain details are deliberately restrained so pieces remain legible
-      if (biome === "forest") {
-        for(let i=0;i<3;i++){const dx=(hash2(c.q+i+2,c.r)*.62-.31)*s,dy=(hash2(c.q,c.r+i+5)*.42-.21)*s;
-          ctx.fillStyle=i%2?"#416f55":"#315d49";ctx.beginPath();ctx.arc(sp.x+dx,sp.y+dy,s*.13,0,Math.PI*2);ctx.fill();
-          ctx.fillStyle="#8da77a";ctx.beginPath();ctx.arc(sp.x+dx-s*.035,sp.y+dy-s*.035,s*.045,0,Math.PI*2);ctx.fill();}
-      } else if (biome === "mountain") {
-        ctx.fillStyle="#777a78";ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+s*.22);ctx.lineTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.28,sp.y+s*.22);ctx.closePath();ctx.fill();
-        ctx.fillStyle="#d9d8ce";ctx.beginPath();ctx.moveTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.04,sp.y-s*.13);ctx.lineTo(sp.x-s*.02,sp.y-s*.16);ctx.lineTo(sp.x-s*.13,sp.y-s*.08);ctx.closePath();ctx.fill();
-      } else if (biome === "desert") {
-        ctx.strokeStyle="rgba(112,82,45,.28)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.35,sp.y+s*.08);ctx.quadraticCurveTo(sp.x,sp.y-s*.08,sp.x+s*.36,sp.y+s*.02);ctx.stroke();
-        if(seed>.55){ctx.strokeStyle="#55784a";ctx.lineWidth=Math.max(1,s*.025);ctx.beginPath();ctx.moveTo(sp.x+s*.18,sp.y+s*.2);ctx.lineTo(sp.x+s*.18,sp.y-s*.12);ctx.moveTo(sp.x+s*.18,sp.y);ctx.lineTo(sp.x+s*.08,sp.y-s*.07);ctx.stroke();}
+      // Plains use a shared, world-aligned painted texture instead of a separate
+      // miniature per hex. The same pattern phase continues across cell edges.
+      if (biome === 'plain') {
+        const pattern = getMeadowPattern(ctx, s);
+        if (pattern) { ctx.globalAlpha = .86; ctx.fillStyle = pattern; ctx.fill(); ctx.globalAlpha = 1; }
+        // Sparse local tufts add variation without creating isolated illustrations.
+        for (let i=0;i<2;i++) {
+          const dx=(hash2(c.q+i+11,c.r+3)*.64-.32)*s;
+          const dy=(hash2(c.q+5,c.r+i+17)*.40-.20)*s;
+          ctx.strokeStyle='rgba(220,220,150,.30)'; ctx.lineWidth=Math.max(.7,s*.014);
+          ctx.beginPath(); ctx.moveTo(sp.x+dx-s*.035,sp.y+dy+s*.025);
+          ctx.quadraticCurveTo(sp.x+dx,sp.y+dy-s*.035,sp.x+dx+s*.04,sp.y+dy-s*.012); ctx.stroke();
+        }
+      } else if (biome === 'forest') {
+        // Forest ground is continuous; canopy groups are suggested by overlapping
+        // foliage marks rather than one centered picture repeated in every hex.
+        for(let i=0;i<4;i++){
+          const dx=(hash2(c.q+i+2,c.r)*.72-.36)*s,dy=(hash2(c.q,c.r+i+5)*.48-.24)*s;
+          const rr=s*(.10+hash2(i,c.q+c.r)*.035);
+          ctx.fillStyle='rgba(37,82,57,.58)';ctx.beginPath();ctx.ellipse(sp.x+dx+rr*.12,sp.y+dy+rr*.28,rr*1.08,rr*.56,0,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle=i%2?'rgba(75,132,78,.72)':'rgba(107,151,82,.72)';ctx.beginPath();ctx.arc(sp.x+dx,sp.y+dy,rr,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='rgba(188,203,128,.48)';ctx.beginPath();ctx.arc(sp.x+dx-rr*.25,sp.y+dy-rr*.28,rr*.30,0,Math.PI*2);ctx.fill();
+        }
+      } else if (biome === 'mountain') {
+        ctx.fillStyle='rgba(73,79,77,.36)';ctx.beginPath();ctx.ellipse(sp.x+s*.04,sp.y+s*.22,s*.32,s*.11,-.08,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#777a78';ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+s*.22);ctx.lineTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.28,sp.y+s*.22);ctx.closePath();ctx.fill();
+        ctx.fillStyle='#d9d8ce';ctx.beginPath();ctx.moveTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.04,sp.y-s*.13);ctx.lineTo(sp.x-s*.02,sp.y-s*.16);ctx.lineTo(sp.x-s*.13,sp.y-s*.08);ctx.closePath();ctx.fill();
+      } else if (biome === 'desert') {
+        ctx.strokeStyle='rgba(112,82,45,.28)';ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.35,sp.y+s*.08);ctx.quadraticCurveTo(sp.x,sp.y-s*.08,sp.x+s*.36,sp.y+s*.02);ctx.stroke();
+        if(seed>.55){ctx.strokeStyle='#55784a';ctx.lineWidth=Math.max(1,s*.025);ctx.beginPath();ctx.moveTo(sp.x+s*.18,sp.y+s*.2);ctx.lineTo(sp.x+s*.18,sp.y-s*.12);ctx.moveTo(sp.x+s*.18,sp.y);ctx.lineTo(sp.x+s*.08,sp.y-s*.07);ctx.stroke();}
       } else {
-        ctx.fillStyle="rgba(245,231,173,.16)";ctx.beginPath();ctx.arc(sp.x-s*.2,sp.y-s*.18,s*.07,0,Math.PI*2);ctx.fill();
-        ctx.strokeStyle="rgba(55,91,55,.24)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.3,sp.y+s*.18);ctx.lineTo(sp.x+s*.26,sp.y-s*.14);ctx.stroke();
+        ctx.fillStyle='rgba(245,231,173,.16)';ctx.beginPath();ctx.arc(sp.x-s*.2,sp.y-s*.18,s*.07,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='rgba(55,91,55,.24)';ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(sp.x-s*.3,sp.y+s*.18);ctx.lineTo(sp.x+s*.26,sp.y-s*.14);ctx.stroke();
       }
       ctx.restore();
       if (!owner && !c.oil) {
@@ -862,6 +888,7 @@
         ["peasant","spearman","knight","paladin"].forEach((name,i)=>{ const im=new Image(); im.onload=requestDraw; im.src="./"+name+".png"; R.sprites[i+1]=im; });
         const capitalImage=new Image(); capitalImage.onload=requestDraw; capitalImage.src="./capital.png"; R.sprites.capital=capitalImage;
         [["mountain","terrain-mountain.png"],["lake","terrain-lake.png"],["field","terrain-field.png"],["forest","terrain-forest.png"]].forEach(([key,file])=>{const im=new Image();im.onload=requestDraw;im.src="./"+file;R.sprites[key]=im;});
+        const meadowImage=new Image();meadowImage.onload=()=>{meadowPattern=null;requestDraw();};meadowImage.src="./terrain-meadow.png";R.sprites.meadow=meadowImage;
         R.sprites.mountains=[];R.sprites.lakes=[];
         for(let i=1;i<=4;i++){const m=new Image();m.onload=requestDraw;m.src="./terrain-mountain-"+i+".png";R.sprites.mountains.push(m);const l=new Image();l.onload=requestDraw;l.src="./terrain-lake-"+i+".png";R.sprites.lakes.push(l);}
       }
