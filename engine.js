@@ -963,12 +963,13 @@
       e.armyCost = armyBase * e.cultureMultiplier;
       e.upkeep = e.towerCost + e.armyCost;
       e.currentGold = Math.max(0, Math.floor(Number(state.economies[e.id]) || 0));
-      // Army solvency is checked against the treasury already held BEFORE
-      // this round's income is credited. Future income must never rescue an
-      // army that cannot be paid from the current balance. If insolvent, the
-      // whole army is dissolved and this component's treasury is cleared;
-      // income starts accumulating on the following round. Towers remain.
-      e.availableForUpkeep = e.currentGold;
+      // Solvency uses the treasury plus this round's actual territory income,
+      // compared with the FULL upkeep of the current army and towers. Crucially,
+      // it is evaluated before any savings from dissolving the army are applied:
+      // an insolvent army cannot make itself appear affordable by dying.
+      // If the combined available funds are insufficient, dissolve the whole
+      // army, clear this treasury, and let income accumulate next round.
+      e.availableForUpkeep = e.currentGold + e.income;
       e.requiredUpkeep = e.towerCost + e.armyCost;
       e.canMaintainArmy = armyBase <= 0 || e.availableForUpkeep + 1e-9 >= e.requiredUpkeep;
       e.effectiveUpkeep = e.canMaintainArmy ? e.upkeep : e.towerCost;
