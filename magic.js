@@ -1,6 +1,6 @@
 /* Сказочный вид: шагающие юниты, живое море и мягкий свет. Только отрисовка. */
 (function () {
-  const OW = globalThis.OW, walks = new Map(), STEP = 190;
+  const OW = globalThis.OW, walks = new Map(), STEP = 1600;
   const now = () => performance.now();
 
   function path(s, from, to) {
@@ -20,25 +20,9 @@
     if (OW.render && OW.render.redraw) OW.render.redraw();
   }
 
-  const move = OW.actions.move;
-  OW.actions.move = function (s, from, to) {
-    const r = move.apply(this, arguments);
-    if (r && r.ok) start(s, from, to);
-    return r;
-  };
-  const deploy = OW.actions.deployUnit;
-  OW.actions.deployUnit = function (s, key, pid) { // нанятый в атаку выходит из соседней своей клетки
-    const c = s.cells[key], attack = c && c.owner !== pid;
-    const r = deploy.apply(this, arguments);
-    if (r && r.ok && attack) {
-      const home = OW.neighbors(s, key).find(n => s.cells[n].owner === pid);
-      if (home) start(s, home, key);
-    }
-    return r;
-  };
-
   OW.magic = {
     busy: () => walks.size > 0,
+    step: start,
     // Где сейчас рисовать юнита, стоящего в клетке key.
     walk(key, end, toScreen, s) {
       const w = walks.get(key);
@@ -47,8 +31,8 @@
       if (i >= w.path.length - 1) { walks.delete(key); return end; }
       const pt = k => { const [q, r] = OW.hex.parseKey(k), p = OW.hex.pixel(q, r, OW.C.BASE_HEX); return toScreen(p.x, p.y); };
       const a = pt(w.path[i]), b = pt(w.path[i + 1]), f = at - i;
-      return { x: a.x + (b.x - a.x) * f + Math.sin(at * Math.PI * 2) * s * .05,
-               y: a.y + (b.y - a.y) * f - Math.abs(Math.sin(at * Math.PI * 2)) * s * .22 };
+      return { x: a.x + (b.x - a.x) * f + Math.sin(at * Math.PI * 8) * s * .05,
+               y: a.y + (b.y - a.y) * f - Math.abs(Math.sin(at * Math.PI * 8)) * s * .22 };
     },
     sea(ctx, W, H, view) {
       const g = ctx.createLinearGradient(0, 0, W * .4, H);

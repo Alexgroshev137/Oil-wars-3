@@ -74,6 +74,7 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
   /* ---------------- panels ---------------- */
+  OW.uiRefresh = (s) => update(s);
   function update(state) {
     const p0 = state.players[0];
     els.roundLabel.textContent = "Раунд " + state.round;

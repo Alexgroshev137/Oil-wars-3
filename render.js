@@ -836,6 +836,7 @@
     }
 
     OW.magic.light(ctx, R.W, R.H);
+    if (OW.RT) OW.RT.draw(ctx, toScreen, s);
 
     // selection pulse
     if (sel) {
@@ -866,7 +867,7 @@
     requestAnimationFrame((t) => {
       drawPending = false;
       draw(t || 0);
-      if (OW.magic.busy()) requestDraw();
+      if (OW.magic.busy()) setTimeout(requestDraw, 50);
       else if (hasReadyPlayerUnits() && animationTimer === null) {
         animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 1000 / 15);
       }
