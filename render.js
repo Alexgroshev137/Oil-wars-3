@@ -596,82 +596,6 @@
     }
   }
 
-
-  // Foreground rock lips are drawn after armies: low relief mountains should
-  // occlude the lower part of pieces standing on/behind the near edge.
-  // This is a shallow cliff, not a tall mountain wall.
-  function drawMountainForeground(ctx, state, size) {
-    // Repaint the lower foreground of each mountain massif after units.
-    // The upper peaks stay behind the board; only the near slopes/ridge base
-    // overlap cells and the lower legs of units behind the massif.
-    const obstacles = (state.obstacles || []).filter(o => o.type === 'cliff');
-    if (!obstacles.length) return;
-    const byKey = new Map(obstacles.map(o => [OW.hex.key(o.q,o.r), o]));
-    const seen = new Set();
-    const dirs = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
-    const edgePairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]];
-    const groups = [];
-    for (const first of obstacles) {
-      const firstKey=OW.hex.key(first.q,first.r);
-      if (seen.has(firstKey)) continue;
-      const group=[], stack=[first]; seen.add(firstKey);
-      while(stack.length) {
-        const o=stack.pop(); group.push(o);
-        for(const [dq,dr] of dirs) {
-          const n=byKey.get(OW.hex.key(o.q+dq,o.r+dr));
-          if(n && !seen.has(OW.hex.key(n.q,n.r))) {
-            seen.add(OW.hex.key(n.q,n.r)); stack.push(n);
-          }
-        }
-      }
-      groups.push(group);
-    }
-    ctx.save();
-    for (const group of groups) {
-      const points=group.map(o=>{const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX);return toScreen(p.x,p.y);});
-      const minX=Math.min(...points.map(p=>p.x))-size*1.1;
-      const maxX=Math.max(...points.map(p=>p.x))+size*1.1;
-      const minY=Math.min(...points.map(p=>p.y))-size*1.1;
-      const maxY=Math.max(...points.map(p=>p.y))+size*1.1;
-      const mountainSprites=R.sprites.mountains || [];
-      const sprite=mountainSprites.length
-        ? mountainSprites[Math.floor(hash2(group[0].q,group[0].r)*mountainSprites.length)]
-        : null;
-      if (sprite && sprite.complete && sprite.naturalWidth) {
-        const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
-        const iw=Math.max(size*2.7,(maxX-minX)+size*1.25);
-        const ih=iw*sprite.naturalHeight/sprite.naturalWidth;
-        const dx=cx-iw/2, dy=cy-ih*.62;
-        // Keep only the near foothills: this is the visual occluder.
-        // It intentionally hides the feet/lower legs, not the whole unit.
-        const cutY=dy+ih*.39;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(dx-size*.10,cutY,iw+size*.20,dy+ih-cutY+size*.16);
-        ctx.clip();
-        ctx.globalAlpha=.98;
-        ctx.drawImage(sprite,dx,dy,iw,ih);
-        ctx.restore();
-      } else {
-        // Fallback: a shallow shaded near-side rock ledge.
-        for(const o of group) {
-          const p=OW.hex.pixel(o.q,o.r,OW.C.BASE_HEX),sp=toScreen(p.x,p.y);
-          const corners=screenHexCorners(sp.x,sp.y,size*.96);
-          for(let d=0;d<6;d++) {
-            const a=corners[d],b=corners[(d+1)%6];
-            if((a.y+b.y)*.5 < sp.y+size*.12) continue;
-            ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
-            ctx.lineTo(b.x,b.y+size*.22);ctx.lineTo(a.x,a.y+size*.22);ctx.closePath();
-            const g=ctx.createLinearGradient(0,a.y,0,a.y+size*.22);
-            g.addColorStop(0,'#7c8585');g.addColorStop(1,'#343f44');
-            ctx.fillStyle=g;ctx.fill();
-          }
-        }
-      }
-    }
-    ctx.restore();
-  }
-
   function logisticsBand(distance) { return Math.floor(Math.max(0,distance) / 3); }
   function logisticsColor(band) {
     const hue = Math.max(0, 120 - band * 17);
@@ -710,8 +634,7 @@
     const ctx = R.ctx;
     const state = OW.state;
     ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, R.W, R.H);
+    OW.magic.sea(ctx, R.W, R.H, R.view);
     if (!state) return;
     if (!state.deployMode) { R.deployCache.state = state; R.deployCache.mode = null; R.deployCache.targets = []; }
     const s = OW.C.BASE_HEX * R.view.scale;
@@ -721,7 +644,6 @@
     // Physical cliff edge first, then elevated/recessed terrain formations.
     drawBoardSides(ctx, state, s);
     // Connected mountains and lakes are painted as continuous landforms.
-    drawObstacleGroups(ctx, state, s);
     for (const k of state.cellList) {
       const c = state.cells[k];
       const p = OW.hex.pixel(c.q, c.r, OW.C.BASE_HEX);
@@ -747,15 +669,6 @@
           ctx.quadraticCurveTo(sp.x+dx,sp.y+dy-s*.035,sp.x+dx+s*.04,sp.y+dy-s*.012); ctx.stroke();
         }
       } else if (biome === 'forest') {
-        // Forest ground is continuous; canopy groups are suggested by overlapping
-        // foliage marks rather than one centered picture repeated in every hex.
-        for(let i=0;i<4;i++){
-          const dx=(hash2(c.q+i+2,c.r)*.72-.36)*s,dy=(hash2(c.q,c.r+i+5)*.48-.24)*s;
-          const rr=s*(.10+hash2(i,c.q+c.r)*.035);
-          ctx.fillStyle='rgba(37,82,57,.58)';ctx.beginPath();ctx.ellipse(sp.x+dx+rr*.12,sp.y+dy+rr*.28,rr*1.08,rr*.56,0,0,Math.PI*2);ctx.fill();
-          ctx.fillStyle=i%2?'rgba(75,132,78,.72)':'rgba(107,151,82,.72)';ctx.beginPath();ctx.arc(sp.x+dx,sp.y+dy,rr,0,Math.PI*2);ctx.fill();
-          ctx.fillStyle='rgba(188,203,128,.48)';ctx.beginPath();ctx.arc(sp.x+dx-rr*.25,sp.y+dy-rr*.28,rr*.30,0,Math.PI*2);ctx.fill();
-        }
       } else if (biome === 'mountain') {
         ctx.fillStyle='rgba(73,79,77,.36)';ctx.beginPath();ctx.ellipse(sp.x+s*.04,sp.y+s*.22,s*.32,s*.11,-.08,0,Math.PI*2);ctx.fill();
         ctx.fillStyle='#777a78';ctx.beginPath();ctx.moveTo(sp.x-s*.42,sp.y+s*.22);ctx.lineTo(sp.x-s*.08,sp.y-s*.34);ctx.lineTo(sp.x+s*.28,sp.y+s*.22);ctx.closePath();ctx.fill();
@@ -771,7 +684,7 @@
       if (!owner && !c.oil) {
         // Neutral land uses a distinct pale stone treatment, separate from faction colors.
         hexPath(ctx, sp.x, sp.y, s * .96);
-        ctx.fillStyle = "rgba(224, 214, 190, .82)"; ctx.fill();
+        ctx.fillStyle = "rgba(224, 214, 190, .45)"; ctx.fill();
         ctx.save(); hexPath(ctx, sp.x, sp.y, s * .96); ctx.clip();
         ctx.strokeStyle = "rgba(105, 91, 70, .34)"; ctx.lineWidth = Math.max(1, s * .018);
         ctx.beginPath(); ctx.moveTo(sp.x-s*.34,sp.y-s*.18); ctx.lineTo(sp.x+s*.29,sp.y+s*.20);
@@ -783,6 +696,8 @@
         ctx.restore();
       }
       if (owner) { hexPath(ctx,sp.x,sp.y,s*.96);ctx.fillStyle=owner.color;ctx.globalAlpha=.55;ctx.fill();ctx.globalAlpha=1; }
+      // Деревья рисуем поверх цвета государства, чтобы они не тонули в заливке.
+      if (biome === 'forest') OW.nature.forest(ctx, c, sp.x, sp.y, s);
       // Subtle cell grid, stronger only on the edge of the playable tile.
       hexPath(ctx, sp.x, sp.y, s * 0.96);
       ctx.strokeStyle = "rgba(31,43,38,.22)"; ctx.lineWidth = Math.max(.7,s*.018); ctx.stroke();
@@ -793,6 +708,9 @@
     // Draw only the outer borders of each connected state component.
     drawTerritoryBorders(ctx, state, s);
 
+    // Озёра и горы поверх клеток и границ, но под постройками и войсками.
+    OW.nature.draw(ctx, state, toScreen, s);
+
     // Place symbols above the border layer so outlines never obscure units or structures.
     for (const k of state.cellList) {
       const c = state.cells[k];
@@ -802,13 +720,9 @@
       if (c.oil) drawDerrick(ctx, sp.x, sp.y, s, owner ? owner.color : null);
       if (c.tower && owner) drawTower(ctx, sp.x, sp.y, s, owner.color);
       if (owner && (state.capitals || []).some(cap => cap.owner === c.owner && cap.key === k)) drawCapital(ctx, sp.x, sp.y+s*.02, s, owner.color);
-      if (c.army && state.players[c.army.owner]) drawArmy(ctx, sp.x, sp.y, s, c.army, state.players[c.army.owner].color, t);
+      if (c.army && state.players[c.army.owner]) { const w = OW.magic.walk(k, sp, toScreen, s); drawArmy(ctx, w.x, w.y, s, c.army, state.players[c.army.owner].color, t); }
     }
 
-
-    // Low mountain front faces occlude the lower part of nearby units,
-    // creating the requested terrain-over-unit depth without increasing peak height.
-    drawMountainForeground(ctx, state, s);
 
     // Culture markers are drawn last, in front of capitals and other large pieces.
     // Culture markers: segmented by foreign cultures; size follows total foreign share.
@@ -921,6 +835,8 @@
       ctx.stroke();
     }
 
+    OW.magic.light(ctx, R.W, R.H);
+
     // selection pulse
     if (sel) {
       const p = OW.hex.pixel(sel.q, sel.r, OW.C.BASE_HEX);
@@ -950,7 +866,8 @@
     requestAnimationFrame((t) => {
       drawPending = false;
       draw(t || 0);
-      if (hasReadyPlayerUnits() && animationTimer === null) {
+      if (OW.magic.busy()) requestDraw();
+      else if (hasReadyPlayerUnits() && animationTimer === null) {
         animationTimer = setTimeout(() => { animationTimer = null; requestDraw(); }, 1000 / 15);
       }
     });

@@ -1,4 +1,8 @@
-# Oil Wars 3 — v1.10.20
+# Oil Wars 3 — v1.10.24
+
+- Новая отрисовка природы, усиленный ИИ, исправлен найм в атаку.
+- Экономика: прогноз показывает доход минус всё содержание; дробные монеты сохраняются; каждый шаг усиления стоит 10.
+
 
 ## Visual prototype: pseudo-isometric terrain relief
 - Added 2.5D extruded side faces along exposed edges of mountain obstacle groups.

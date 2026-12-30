@@ -190,11 +190,12 @@
     const eco = OW.economyOf(state, pid);
 
     // towers: border provinces, oil first, keep a gold reserve
+    const oilNear = (c) => OW.neighbors(state, c.key).filter((nk) => { const n = state.cells[nk]; return n.oil && n.owner === pid; }).length;
     const towerCount = cells.filter((c) => c.tower).length;
     if (towerCount < 5) {
       const cands = cells
-        .filter((c) => !c.tower && !c.army && isBorder(c))
-        .sort((a, b) => (b.oil ? 1 : 0) - (a.oil ? 1 : 0));
+        .filter((c) => !c.tower && !c.army && !c.oil && isBorder(c) && !(state.capitals || []).some((x) => x.key === c.key))
+        .sort((a, b) => oilNear(b) - oilNear(a));
       for (const c of cands) {
         const towerCost = OW.towerCostAt(state, pid, c.key);
         if (OW.goldAt(state, pid, c.key) >= towerCost + 20) { OW.actions.buildTower(state, c.key, pid); break; }
@@ -216,7 +217,7 @@
       if (c.army) {
         if (c.army.str >= OW.C.MAX_ARMY || !isSafe(c)) continue;
         const next = c.army.str + 1;
-        const cost = OW.recruitmentCostAt(state, pid, c.key, OW.costToLevel(next));
+        const cost = OW.recruitmentCostAt(state, pid, c.key, OW.costToLevel(1));
         const upkeepDelta = (armyUpkeep(next) - armyUpkeep(c.army.str)) * OW.cultureCostMultiplier(state, pid, c.key);
         const nearbyThreat = OW.neighbors(state, c.key).some((nk) => {
           const enemy = state.cells[nk];
